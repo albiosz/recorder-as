@@ -95,7 +95,7 @@ in the right place and reports it in red if not.
 1. Double-click **`__Transkribieren.command`**
 2. Choose a recording (the file dialog opens in the folder of the script)
 3. In **one settings window**, choose the language (German is preselected; English or automatic detection) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Starten**
-4. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
+4. Watch the progress in the Terminal window: a progress bar with percentage, elapsed time and an estimate of the remaining time. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
 
 If something goes wrong, the Terminal window stays open and shows the error.
 

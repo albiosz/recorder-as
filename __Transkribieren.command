@@ -23,6 +23,22 @@ else
 fi
 VAD_MODEL="${WHISPER_VAD_MODEL:-$HOME/whisper/ggml-silero-v5.1.2.bin}"
 
+# Hilfsfunktionen für die Fortschrittsanzeige
+fmt_time() {   # Sekunden -> "1 Std 05 Min" / "4 Min 12 s" / "35 s"
+  local s="$1"
+  if (( s >= 3600 )); then printf '%d Std %02d Min' $((s / 3600)) $((s % 3600 / 60))
+  elif (( s >= 60 )); then printf '%d Min %02d s' $((s / 60)) $((s % 60))
+  else printf '%d s' "$s"; fi
+}
+progress_bar() {   # Prozent -> [██████░░░░]
+  local p="$1" w=30 filled i out=""
+  filled=$(( p * w / 100 ))
+  for ((i = 0; i < w; i++)); do
+    if (( i < filled )); then out="$out█"; else out="$out░"; fi
+  done
+  printf '[%s]' "$out"
+}
+
 # ---------------------------------------------------------------
 # Transkription: transkribiere <datei> <sprache: auto|de|en> <zeitmarken: 1|0>
 # ---------------------------------------------------------------
@@ -88,8 +104,39 @@ transkribiere() {
   # deshalb WebVTT und machen daraus selbst die Textdatei.
   local FORMAT_ARGS=(-otxt)
   [[ "$TIMES" == 1 ]] && FORMAT_ARGS=(-ovtt)
-  "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" "${FORMAT_ARGS[@]}" -of "$OUT_PREFIX" -nt "${EXTRA_ARGS[@]}"
-  local RC=$?
+  # Fortschritt: Whisper meldet den Fortschritt (-pp) auf stderr. Wir zeigen daraus
+  # Balken, Prozent und eine Restzeit-Schätzung. Alle Meldungen landen im Log und
+  # werden nur bei einem Fehler angezeigt.
+  local LOG RC START="" FIRST_P=0 DUR=""
+  LOG="$(mktemp -t transkript-log)"
+  DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP_WAV" 2>/dev/null | cut -d. -f1)"
+  [[ -n "$DUR" ]] && echo "Länge der Aufnahme: $(fmt_time "$DUR")"
+  "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" "${FORMAT_ARGS[@]}" -of "$OUT_PREFIX" -nt -pp "${EXTRA_ARGS[@]}" 2>&1 >/dev/null \
+    | tee "$LOG" \
+    | while IFS= read -r line; do
+        if [[ "$line" =~ progress\ =\ +([0-9]+)% ]]; then
+          local p="${BASH_REMATCH[1]}" now el eta msg
+          (( p > 100 )) && p=100   # mit VAD meldet Whisper manchmal mehr als 100%
+          now="$(date +%s)"
+          [[ -z "$START" ]] && { START="$now"; FIRST_P="$p"; }
+          el=$((now - START))
+          msg="$(progress_bar "$p")  $p%   vergangen: $(fmt_time "$el")"
+          if (( p > FIRST_P && el > 0 )); then
+            eta=$(( el * (100 - p) / (p - FIRST_P) ))
+            msg="$msg   noch ca.: $(fmt_time "$eta")"
+          else
+            msg="$msg   noch ca.: wird geschätzt ..."
+          fi
+          printf '\r\033[K%s' "$msg"
+        fi
+      done
+  RC=${PIPESTATUS[0]}
+  echo
+  if [[ $RC -ne 0 ]]; then
+    echo "Whisper-Fehlermeldung (letzte Zeilen):" >&2
+    tail -n 15 "$LOG" >&2
+  fi
+  rm -f "$LOG"
 
   # VTT -> Text:  "00:12:34.000 --> 00:12:40.000" + "Text"  ->  "[00:12:34] Text"
   if [[ "$TIMES" == 1 ]]; then
