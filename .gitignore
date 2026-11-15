@@ -1,0 +1,10 @@
+.DS_Store
+# Aufnahmen, Transkripte und Modelle gehören nicht ins Repo
+*.m4a
+*.mp3
+*.wav
+*.mp4
+*.mov
+*.txt
+*.bin
+!requirements.txt
