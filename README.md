@@ -1,53 +1,56 @@
 # Transkribieren
 
-Audio- oder Videodatei auswählen, Sprache wählen, fertig: Du bekommst eine
-Textdatei mit dem Transkript. Alles läuft **lokal auf deinem Mac** mit
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp). Nichts wird hochgeladen.
+Pick an audio or video file, choose the language, done: you get a text file
+with the transcript. Everything runs **locally on your Mac** using
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp). Nothing is uploaded.
 
-Das Ergebnis heißt wie die Aufnahme, nur mit `.txt`, und liegt direkt daneben.
+The result has the same name as the recording, with a `.txt` extension, and is
+saved right next to it.
 
-## Voraussetzungen
+> The dialogs and messages of the scripts are in German.
 
-- Mac mit macOS (getestet auf Apple Silicon)
+## Requirements
+
+- A Mac running macOS (tested on Apple Silicon)
 - [Homebrew](https://brew.sh)
-- ca. 3,2 GB freier Speicher für das Modell
+- About 3.2 GB of free disk space for the model
 
 ## Installation
 
-### 1. Repository laden
+### 1. Get the repository
 
 ```bash
 git clone git@github.com:albiosz/transkribieren.git
 cd transkribieren
 ```
 
-Oder auf GitHub **Code → Download ZIP** und entpacken.
+Or use **Code → Download ZIP** on GitHub and unzip it.
 
-### 2. Programme installieren
+### 2. Install the tools
 
-Doppelklick auf **`Installieren.command`** (oder im Terminal `./Installieren.command`).
+Double-click **`Installieren.command`** (or run `./Installieren.command` in Terminal).
 
-Das installiert per Homebrew `ffmpeg` und `whisper-cpp` und legt den Ordner
-`~/whisper` an. Das Modell lädt das Skript **nicht** herunter.
+It installs `ffmpeg` and `whisper-cpp` via Homebrew and creates the folder
+`~/whisper`. It does **not** download the model.
 
-Beim ersten Start sagt macOS eventuell, die Datei sei von einem nicht
-verifizierten Entwickler. Dann: Rechtsklick auf die Datei → **Öffnen** → **Öffnen**.
-Falls die Datei nicht startet: `chmod +x *.command`.
+On first launch, macOS may complain that the file is from an unverified
+developer. In that case: right-click the file → **Open** → **Open**.
+If the file does not start, run `chmod +x *.command`.
 
-### 3. Modell einsetzen (**ohne das geht nichts**)
+### 3. Put the model in place (**nothing works without it**)
 
-Das Modell muss genau hier liegen, mit genau diesem Namen:
+The model must be located exactly here, with exactly this name:
 
 ```
 ~/whisper/ggml-large-v3.bin
 ```
 
-Zwei Wege:
+Two ways to get it:
 
-**a) Von einem anderen Mac kopieren** (schnell, z. B. per AirDrop oder USB-Stick):
-die Datei `~/whisper/ggml-large-v3.bin` dort holen und hier in `~/whisper` legen.
+**a) Copy it from another Mac** (fast, e.g. via AirDrop or a USB stick):
+take `~/whisper/ggml-large-v3.bin` from that Mac and put it into `~/whisper` here.
 
-**b) Herunterladen** (ca. 3 GB):
+**b) Download it** (about 3 GB):
 
 ```bash
 mkdir -p ~/whisper
@@ -55,56 +58,56 @@ curl -L -o ~/whisper/ggml-large-v3.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
 ```
 
-### 4. Optional, empfohlen: Sprach-Erkennung (VAD)
+### 4. Optional but recommended: voice activity detection (VAD)
 
-Eine winzige Datei (ca. 1 MB), mit der Whisper Stille und Rauschen überspringt.
-Das verhindert erfundenen Text und Endlos-Wiederholungen bei Pausen.
+A tiny file (about 1 MB) that lets Whisper skip silence and noise. This
+prevents invented text and endless repetitions during pauses.
 
 ```bash
 curl -fL -o ~/whisper/ggml-silero-v5.1.2.bin \
   https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
 ```
 
-Wenn die Datei da ist, wird sie automatisch benutzt. Im Terminal steht dann
-„(VAD ist aktiv)“.
+If the file exists, it is used automatically. The terminal then shows
+"(VAD ist aktiv)".
 
-### Checkliste
+### Checklist
 
 ```
 ~/whisper/
-├── ggml-large-v3.bin          ← Pflicht
+├── ggml-large-v3.bin          ← required
 └── ggml-silero-v5.1.2.bin     ← optional
 ```
 
-`Installieren.command` am Ende noch einmal starten: Es prüft, ob das Modell
-am richtigen Ort liegt, und meldet es sonst in Rot.
+Run `Installieren.command` once more at the end: it checks whether the model is
+in the right place and reports it in red if not.
 
-## Benutzung
+## Usage
 
-1. Doppelklick auf **`Transkribieren.command`**
-2. Aufnahme auswählen (das Fenster startet im Ordner der Datei)
-3. Sprache wählen: Deutsch (Standard), Englisch oder Automatisch
-4. Warten, bis „Fertig!“ erscheint. Das Terminal-Fenster schließt sich danach selbst.
+1. Double-click **`Transkribieren.command`**
+2. Choose a recording (the file dialog opens in the folder of the script)
+3. Choose the language: German (default), English or automatic detection
+4. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
 
-Bei einem Fehler bleibt das Terminal-Fenster offen, dort steht die Meldung.
+If something goes wrong, the Terminal window stays open and shows the error.
 
-Die Datei `Transkribieren.command` ist eigenständig. Du kannst sie auch allein
-kopieren und irgendwo ablegen, solange Programme und Modell installiert sind.
+`Transkribieren.command` is self-contained. You can copy it on its own to any
+location, as long as the tools and the model are installed.
 
-## Anpassen
+## Configuration
 
-Andere Modell-Pfade lassen sich über Umgebungsvariablen setzen:
+Different model paths can be set via environment variables:
 
-| Variable | Standard |
+| Variable | Default |
 |---|---|
 | `WHISPER_MODEL` | `~/whisper/ggml-large-v3.bin` |
 | `WHISPER_VAD_MODEL` | `~/whisper/ggml-silero-v5.1.2.bin` |
 
-## Fehlersuche
+## Troubleshooting
 
-| Meldung | Lösung |
+| Message | Fix |
 |---|---|
-| `ffmpeg fehlt` | `brew install ffmpeg` |
-| `whisper.cpp fehlt` | `brew install whisper-cpp` |
-| `Modell nicht gefunden` | Schritt 3 oben: Modell nach `~/whisper/ggml-large-v3.bin` |
-| Terminal-Fenster schließt sich nicht | macOS fragt beim ersten Mal, ob Terminal gesteuert werden darf: erlauben |
+| `ffmpeg fehlt` (ffmpeg missing) | `brew install ffmpeg` |
+| `whisper.cpp fehlt` (whisper.cpp missing) | `brew install whisper-cpp` |
+| `Modell nicht gefunden` (model not found) | Step 3 above: put the model at `~/whisper/ggml-large-v3.bin` |
+| Terminal window does not close | On first run macOS asks whether Terminal may be controlled: allow it |
