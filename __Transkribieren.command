@@ -31,7 +31,7 @@ fmt_time() {   # Sekunden -> "1 Std 05 Min" / "4 Min 12 s" / "35 s"
   else printf '%d s' "$s"; fi
 }
 progress_bar() {   # Prozent -> [######....]
-  local p="$1" w=30 filled i out=""
+  local p="$1" w=20 filled i out=""
   filled=$(( p * w / 100 ))
   for ((i = 0; i < w; i++)); do
     if (( i < filled )); then out="$out#"; else out="$out."; fi
@@ -115,19 +115,22 @@ transkribiere() {
     | tee "$LOG" \
     | while IFS= read -r line; do
         if [[ "$line" =~ progress\ =\ +([0-9]+)% ]]; then
-          local p="${BASH_REMATCH[1]}" now el eta msg
+          local p="${BASH_REMATCH[1]}" now el eta msg cols
           (( p > 100 )) && p=100   # mit VAD meldet Whisper manchmal mehr als 100%
           now="$(date +%s)"
           [[ -z "$START" ]] && { START="$now"; FIRST_P="$p"; }
           el=$((now - START))
-          msg="$(progress_bar "$p")  $p%   vergangen: $(fmt_time "$el")"
+          msg="$(progress_bar "$p") $p%"
           if (( p > FIRST_P && el > 0 )); then
             eta=$(( el * (100 - p) / (p - FIRST_P) ))
-            msg="$msg   noch ca.: $(fmt_time "$eta")"
+            msg="$msg  Rest ca. $(fmt_time "$eta")"
           else
-            msg="$msg   noch ca.: wird geschätzt ..."
+            msg="$msg  Rest: schaetze ..."
           fi
-          printf '\r\033[K%s' "$msg"
+          msg="$msg  (vergangen $(fmt_time "$el"))"
+          # Zeile nie länger als das Fenster, sonst bricht sie um und \r überschreibt sie nicht mehr
+          cols="$(stty size </dev/tty 2>/dev/null | cut -d" " -f2)"; [[ "$cols" -gt 10 ]] 2>/dev/null || cols=80
+          printf "\r\033[K%s" "${msg:0:$((cols - 1))}"
         fi
       done
   RC=${PIPESTATUS[0]}
