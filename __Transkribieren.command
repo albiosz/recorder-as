@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Transkribieren.command – Doppelklick, Datei auswählen, fertig.
+# __Transkribieren.command – Doppelklick, Datei auswählen, fertig.
 # Alles in einer Datei: kein zusätzliches Skript nötig.
 # Das Ergebnis heißt wie die Eingabedatei, nur mit .txt, und liegt daneben.
 #

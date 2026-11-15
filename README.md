@@ -28,7 +28,7 @@ Or use **Code → Download ZIP** on GitHub and unzip it.
 
 ### 2. Install the tools
 
-Double-click **`Installieren.command`** (or run `./Installieren.command` in Terminal).
+Double-click **`__Installieren.command`** (or run `./__Installieren.command` in Terminal).
 
 It installs `ffmpeg` and `whisper-cpp` via Homebrew and creates the folder
 `~/whisper`. It does **not** download the model.
@@ -79,19 +79,19 @@ If the file exists, it is used automatically. The terminal then shows
 └── ggml-silero-v5.1.2.bin     ← optional
 ```
 
-Run `Installieren.command` once more at the end: it checks whether the model is
+Run `__Installieren.command` once more at the end: it checks whether the model is
 in the right place and reports it in red if not.
 
 ## Usage
 
-1. Double-click **`Transkribieren.command`**
+1. Double-click **`__Transkribieren.command`**
 2. Choose a recording (the file dialog opens in the folder of the script)
 3. Choose the language: German (default), English or automatic detection
 4. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
 
 If something goes wrong, the Terminal window stays open and shows the error.
 
-`Transkribieren.command` is self-contained. You can copy it on its own to any
+`__Transkribieren.command` is self-contained. You can copy it on its own to any
 location, as long as the tools and the model are installed.
 
 ## Configuration

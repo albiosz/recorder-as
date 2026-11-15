@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installieren.command – Doppelklick, installiert alles für Transkribieren.command
+# __Installieren.command – Doppelklick, installiert alles für __Transkribieren.command
 # (ffmpeg + whisper-cpp über Homebrew). Das Modell wird NICHT geladen,
 # das kopierst du selbst von einem anderen Mac.
 
@@ -51,7 +51,7 @@ echo
 # 4) Modell prüfen und deutlich darauf hinweisen
 if [[ -f "$MODEL" ]]; then
   echo "${GREEN}Modell gefunden: $MODEL${RESET}"
-  echo "Alles bereit. Du kannst jetzt Transkribieren.command benutzen."
+  echo "Alles bereit. Du kannst jetzt __Transkribieren.command benutzen."
 else
   echo "${RED}============================================================${RESET}"
   echo "${RED} WICHTIG: Das Modell fehlt noch!${RESET}"
