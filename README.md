@@ -104,7 +104,8 @@ location, as long as the tools and the model are installed.
 
 ## Recording meetings (Zoom, Teams, Slack, ...)
 
-Double-click **`__Aufnehmen.command`**, click **Start**, hold your meeting, then
+Double-click **`__Aufnehmen.command`** (or start it from Spotlight, see below). The
+recording **starts immediately**, there is no start dialog. Hold your meeting, then
 click the red **● REC** item in the menu bar and choose **Aufnahme beenden**
 (or press Ctrl+C in the Terminal). No window stays on your screen while you
 record, and you can minimize the Terminal window. Your microphone **and** the sound of your Mac are recorded into one

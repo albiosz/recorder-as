@@ -28,7 +28,7 @@ snippets for the GUI.
 | `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Fertig" dialog → closes its Terminal window. |
 | `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
-| `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Start dialog → recording (menu bar item) → mix → offers to transcribe. Embeds a Swift program (see below). |
+| `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
 | `__App-erstellen.command` | Creates `~/Applications/Aufnehmen.app` and `Record.app` (tiny AppleScript applets) that open `__Aufnehmen.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
@@ -164,8 +164,9 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   Audio Recording" and "Microphone". When the process is started from another app
   (for example an agent harness), that app is checked instead and the start
   fails with "TCCs ... abgelehnt". An agent cannot grant these; ask the user.
-- Recording people requires their consent (user is in Austria/EU). The start
-  dialog reminds the user; keep that reminder.
+- Recording people requires their consent (user is in Austria/EU). There is no
+  start dialog anymore (removed on request so the app records on launch); the
+  Terminal window shows a red reminder to tell the participants. Keep that reminder.
 
 ## How `__App-erstellen.command` works
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # __Aufnehmen.command – Meeting aufnehmen: Mikrofon + Ton des Macs (Zoom, Teams, Slack ...).
-# Doppelklick -> "Start" -> Meeting -> "Stopp". Ergebnis: eine .m4a in ~/Aufnahmen,
+# Starten (Doppelklick, Spotlight ...): Die Aufnahme beginnt sofort. Beenden über das
+# rote REC-Symbol in der Menüleiste. Ergebnis: eine .m4a in ~/Aufnahmen,
 # die du direkt mit __Transkribieren.command transkribieren kannst.
 #
 # Kein BlackHole nötig: Der Ton des Macs wird über ScreenCaptureKit abgegriffen.
@@ -282,10 +283,6 @@ if [[ ! -x "$BIN" ]]; then
   fi
 fi
 
-# 2) Start-Dialog
-ANSWER="$(osascript -e 'display dialog "Meeting aufnehmen?" & return & return & "Aufgenommen werden dein Mikrofon und der Ton deines Macs (Zoom, Teams, Slack ...)." & return & "Sag den anderen Teilnehmenden bitte, dass du aufnimmst." buttons {"Abbrechen", "Start"} default button "Start" with title "Aufnehmen"' 2>/dev/null)" || exit 0
-[[ "$ANSWER" != *"Start"* ]] && exit 0
-
 mkdir -p "$OUT_DIR" || fail "Ordner $OUT_DIR konnte nicht angelegt werden."
 TMP="$(mktemp -d -t aufnahme)"
 trap 'rm -rf "$TMP"' EXIT
@@ -297,6 +294,8 @@ N=2; while [[ -e "$OUT" ]]; do OUT="$OUT_DIR/Meeting_${STAMP}_$N.m4a"; N=$((N + 
 # 3) Aufnahme starten (läuft im Hintergrund, zeigt Zeit und Pegel in diesem Fenster)
 clear
 echo "${BOLD}Aufnahme läuft${RESET}"
+echo "Aufgenommen werden dein Mikrofon und der Ton deines Macs."
+echo "${RED}Sag den anderen Teilnehmenden, dass du aufnimmst.${RESET}"
 echo "Beenden: oben in der Menüleiste auf ${RED}● REC${RESET} klicken -> \"Aufnahme beenden\" (oder Strg+C)."
 echo "Dieses Fenster kannst du minimieren."
 echo "Datei: $OUT"
