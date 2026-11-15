@@ -27,8 +27,28 @@ human() { # Bytes -> "1.5 GB"
   awk -v b="$1" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }'
 }
 
-mkdir -p "$MODEL_DIR"
-clear
+describe() { # Kurzbeschreibung aus dem Modellnamen ableiten
+  local n="${1#ggml-}"; n="${n%.bin}"
+  local base="$n" extra=""
+  [[ "$base" == *-q5_* ]] && { extra="$extra, komprimiert (kleiner, minimal ungenauer)"; base="${base%-q5_*}"; }
+  [[ "$base" == *-q8_0 ]] && { extra="$extra, leicht komprimiert (fast gleiche Qualität)"; base="${base%-q8_0}"; }
+  [[ "$base" == *.en ]] && { extra="$extra, nur Englisch"; base="${base%.en}"; }
+  local d
+  case "$base" in
+    tiny)            d="sehr schnell, aber ungenau (eher für Tests)" ;;
+    base)            d="schnell, einfache Qualität" ;;
+    small)           d="gute Balance für klare Aufnahmen" ;;
+    medium)          d="genau, aber spürbar langsamer" ;;
+    large-v1)        d="sehr genau, langsam (veraltet)" ;;
+    large-v2)        d="sehr genau, langsam (Vorgänger von v3)" ;;
+    large-v3-turbo)  d="fast so genau wie large-v3, deutlich schneller: beste Balance" ;;
+    large-v3)        d="beste Genauigkeit, langsam" ;;
+    *)               d="neues Modell (keine Beschreibung hinterlegt)" ;;
+  esac
+  echo "$d$extra"
+}
+
+mkdir -p "\$MODEL_DIR"\nclear
 echo "${BOLD}Whisper-Modelle${RESET}"
 echo "Frage Hugging Face nach der aktuellen Modell-Liste ..."
 
@@ -49,7 +69,7 @@ CURRENT="ggml-large-v3.bin"
 # Auswahl-Liste für das Mac-Fenster bauen
 ITEMS=""
 while IFS=$'\t' read -r NAME SIZE DATE; do
-  LABEL="$NAME  ·  $(human "$SIZE")  ·  $DATE"
+  LABEL="$NAME  ·  $(human "$SIZE")  ·  $(describe "$NAME")  ·  $DATE"
   [[ -f "$MODEL_DIR/$NAME" ]] && LABEL="$LABEL  ·  installiert"
   [[ "$NAME" == "$CURRENT" ]] && LABEL="$LABEL  ·  STANDARD"
   ITEMS="$ITEMS\"$LABEL\", "

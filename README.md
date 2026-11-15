@@ -97,7 +97,7 @@ location, as long as the tools and the model are installed.
 ## Updating or switching models
 
 Double-click **`__Modelle.command`**. It asks Hugging Face for the current list of
-whisper.cpp models (newest first), shows size and date, and marks what you
+whisper.cpp models (newest first), shows size, a short description (speed vs. accuracy, derived from the model name) and date, and marks what you
 already have and what is the current default. Pick a model and it will:
 
 1. download it to `~/whisper` (after asking, the files can be up to 3 GB; an interrupted download resumes on the next run),
