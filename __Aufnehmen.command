@@ -59,6 +59,7 @@ final class Track {
         let p = peakValue; peakValue = 0; return p
     }
     var received: Bool { lock.lock(); defer { lock.unlock() }; return buffers > 0 }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return buffers }
 
     private func measure(_ sb: CMSampleBuffer, _ asbd: AudioStreamBasicDescription) {
         guard asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0, asbd.mBitsPerChannel == 32 else { return }
@@ -188,6 +189,15 @@ for sig in [SIGINT, SIGTERM] {
 }
 
 Task {
+    // Mikrofon-Berechtigung prüfen (und bei Bedarf anfragen), damit ein Fehler sichtbar wird
+    let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
+    let names: [AVAuthorizationStatus: String] = [.notDetermined: "noch nicht gefragt", .restricted: "eingeschränkt", .denied: "VERWEIGERT", .authorized: "erlaubt"]
+    log("Mikrofon-Berechtigung: \(names[micAuth] ?? "?")")
+    if micAuth == .notDetermined {
+        let ok = await AVCaptureDevice.requestAccess(for: .audio)
+        log("Mikrofon-Berechtigung nach Anfrage: \(ok ? "erlaubt" : "VERWEIGERT")")
+    }
+    log("Standard-Mikrofon: \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "KEINS GEFUNDEN")")
     do { try await recorder.start() }
     catch {
         log("Konnte die Aufnahme nicht starten: \(error.localizedDescription)")
@@ -233,8 +243,10 @@ timer.setEventHandler {
     let t = Int(Date().timeIntervalSince(started))
     let time = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
     setStatusTitle("● REC \(time)")
-    var line = "Aufnahme \(time)  Mac-Ton \(bar(sysTrack.takePeak()))  Mikro \(bar(micTrack.takePeak()))"
+    let sp = sysTrack.takePeak(), mp = micTrack.takePeak()
+    var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))"
     if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    if t % 5 == 0 { log("[\(time)] Mac-Ton: Pegel \(String(format: "%.3f", sp)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", mp)), Puffer \(micTrack.count)") }
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
 }
@@ -279,13 +291,16 @@ echo "Beenden: oben in der Menüleiste auf ${RED}● REC${RESET} klicken -> \"Au
 echo "Dieses Fenster kannst du minimieren."
 echo "Datei: $OUT"
 echo
-"$BIN" "$TMP/mac.m4a" "$TMP/mikro.m4a" &
+LOG="$TMP/aufnahme.log"
+LOG_KEEP="$CACHE/letzte-aufnahme.log"
+"$BIN" "$TMP/mac.m4a" "$TMP/mikro.m4a" 2>"$LOG" &
 REC_PID=$!
 
 sleep 2
 if ! kill -0 "$REC_PID" 2>/dev/null; then
   wait "$REC_PID"
   echo
+  cat "$LOG" >&2
   fail "Die Aufnahme konnte nicht starten. Wahrscheinlich fehlt eine Berechtigung (siehe oben)."
 fi
 
@@ -301,7 +316,7 @@ echo
 echo "Speichere die Aufnahme ..."
 
 # 5) Beide Spuren zu einer Datei mischen
-HAVE_MAC=0; HAVE_MIC=0
+HAVE_MAC=0; HAVE_MIC=0; WARN=""
 [[ -s "$TMP/mac.m4a" ]] && HAVE_MAC=1
 [[ -s "$TMP/mikro.m4a" ]] && HAVE_MIC=1
 
@@ -311,12 +326,16 @@ if [[ $HAVE_MAC -eq 1 && $HAVE_MIC -eq 1 ]]; then
     -map "[a]" -c:a aac -b:a 96k "$OUT" || fail "Die Spuren konnten nicht gemischt werden."
 elif [[ $HAVE_MAC -eq 1 || $HAVE_MIC -eq 1 ]]; then
   ONE="$TMP/mac.m4a"; [[ $HAVE_MAC -eq 0 ]] && ONE="$TMP/mikro.m4a"
+  WARN="ACHTUNG: Nur eine Quelle hat Ton geliefert ("$( [[ $HAVE_MAC -eq 1 ]] && echo "Mac-Ton, kein Mikrofon" || echo "Mikrofon, kein Mac-Ton" )"). Details stehen im Terminal-Fenster."
   echo "${RED}Achtung: Nur eine Quelle hat Ton geliefert ($( [[ $HAVE_MAC -eq 1 ]] && echo "Mac-Ton, kein Mikrofon" || echo "Mikrofon, kein Mac-Ton" )).${RESET}"
+  echo "${RED}Protokoll der Aufnahme:${RESET}"
+  grep -E "Berechtigung|Mikrofon:|Standard-Mikrofon|gestoppt" "$LOG" | head -5
   ffmpeg -y -loglevel error -i "$ONE" -ac 1 -c:a aac -b:a 96k "$OUT" || fail "Die Aufnahme konnte nicht gespeichert werden."
 else
   fail "Es wurde kein Ton aufgenommen. Prüfe die Berechtigungen für das Terminal (Bildschirm- und Systemaudioaufnahme, Mikrofon)."
 fi
 
+cp "$LOG" "$LOG_KEEP" 2>/dev/null   # zur Fehlersuche: ~/Library/Caches/transkribieren/letzte-aufnahme.log
 echo "${GREEN}Gespeichert: $OUT${RESET}"
 
 # 6) Fertig-Dialog, optional gleich transkribieren
@@ -324,10 +343,10 @@ BUTTONS='{"OK"}'; DEFAULT_BTN="OK"
 if [[ -x "$HERE/__Transkribieren.command" ]]; then
   BUTTONS='{"OK", "Transkribieren"}'; DEFAULT_BTN="Transkribieren"
 fi
-ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
+ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" & return & return & \"$WARN\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
 if [[ "$ANSWER" == *"Transkribieren"* ]]; then
   "$HERE/__Transkribieren.command" "$OUT"
   exit $?
 fi
-close_window
+[[ -z "$WARN" ]] && close_window   # bei einer Warnung bleibt das Fenster offen
 exit 0
