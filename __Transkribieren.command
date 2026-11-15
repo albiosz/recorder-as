@@ -109,10 +109,34 @@ case "$CHOICE" in
   *) exit 0 ;;   # Abbrechen
 esac
 
+# 2b) Modell auswählen (Standard ist vorausgewählt, alle Modelle aus ~/whisper stehen zur Wahl)
+if [[ -z "${WHISPER_MODEL:-}" ]]; then
+  DEFAULT_NAME="$(basename "$MODEL")"
+  ITEMS="" ; DEFAULT_LABEL="" ; COUNT=0
+  for f in "$HOME/whisper"/ggml-*.bin; do
+    [[ -f "$f" ]] || continue
+    n="$(basename "$f")"
+    [[ "$n" == ggml-silero-* ]] && continue    # VAD-Modell, kein Sprachmodell
+    size="$(awk -v b="$(stat -f%z "$f")" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }')"
+    label="$n  ·  $size"
+    [[ "$n" == "$DEFAULT_NAME" ]] && { label="$label  ·  Standard"; DEFAULT_LABEL="$label"; }
+    ITEMS="$ITEMS\"$label\", "
+    COUNT=$((COUNT + 1))
+  done
+  if (( COUNT > 1 )); then
+    DEFAULT_CLAUSE=""
+    [[ -n "$DEFAULT_LABEL" ]] && DEFAULT_CLAUSE="default items {\"$DEFAULT_LABEL\"}"
+    PICK="$(osascript -e "choose from list {${ITEMS%, }} with prompt \"Modell für die Transkription:\" $DEFAULT_CLAUSE" 2>/dev/null)"
+    [[ -z "$PICK" || "$PICK" == "false" ]] && exit 0   # Abbrechen
+    MODEL="$HOME/whisper/${PICK%%  ·  *}"
+  fi
+fi
+
 # 3) Transkribieren (Fortschritt siehst du in diesem Fenster)
 clear
 echo "Datei:   $FILE"
 echo "Sprache: $CHOICE"
+echo "Modell:  $(basename "$MODEL")"
 echo
 
 if transkribiere "$FILE" "$LANG_CODE"; then
