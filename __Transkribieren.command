@@ -100,37 +100,79 @@ EOF
 )" || exit 0
 [[ -z "$FILE" ]] && exit 0
 
-# 2) Sprache auswählen
-CHOICE="$(osascript -e 'choose from list {"Deutsch", "Englisch", "Automatisch"} with prompt "Sprache der Aufnahme:" default items {"Deutsch"}' 2>/dev/null)"
-case "$CHOICE" in
-  Deutsch)     LANG_CODE=de ;;
-  Englisch)    LANG_CODE=en ;;
-  Automatisch) LANG_CODE=auto ;;
-  *) exit 0 ;;   # Abbrechen
-esac
-
-# 2b) Modell auswählen (Standard ist vorausgewählt, alle Modelle aus ~/whisper stehen zur Wahl)
-if [[ -z "${WHISPER_MODEL:-}" ]]; then
-  DEFAULT_NAME="$(basename "$MODEL")"
-  ITEMS="" ; DEFAULT_LABEL="" ; COUNT=0
+# 2) Einstellungen in EINEM Fenster: Sprache und Modell (Standard ist vorausgewählt)
+DEFAULT_NAME="$(basename "$MODEL")"
+ARGS=("$DEFAULT_NAME")
+if [[ -n "${WHISPER_MODEL:-}" ]]; then
+  ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (per WHISPER_MODEL festgelegt)")
+else
   for f in "$HOME/whisper"/ggml-*.bin; do
     [[ -f "$f" ]] || continue
     n="$(basename "$f")"
     [[ "$n" == ggml-silero-* ]] && continue    # VAD-Modell, kein Sprachmodell
     size="$(awk -v b="$(stat -f%z "$f")" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }')"
     label="$n  ·  $size"
-    [[ "$n" == "$DEFAULT_NAME" ]] && { label="$label  ·  Standard"; DEFAULT_LABEL="$label"; }
-    ITEMS="$ITEMS\"$label\", "
-    COUNT=$((COUNT + 1))
+    [[ "$n" == "$DEFAULT_NAME" ]] && label="$label  ·  Standard"
+    ARGS+=("$n|$label")
   done
-  if (( COUNT > 1 )); then
-    DEFAULT_CLAUSE=""
-    [[ -n "$DEFAULT_LABEL" ]] && DEFAULT_CLAUSE="default items {\"$DEFAULT_LABEL\"}"
-    PICK="$(osascript -e "choose from list {${ITEMS%, }} with prompt \"Modell für die Transkription:\" $DEFAULT_CLAUSE" 2>/dev/null)"
-    [[ -z "$PICK" || "$PICK" == "false" ]] && exit 0   # Abbrechen
-    MODEL="$HOME/whisper/${PICK%%  ·  *}"
-  fi
+  # Kein Modell installiert: Eintrag trotzdem zeigen, die Fehlermeldung kommt beim Start
+  (( ${#ARGS[@]} < 2 )) && ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (nicht installiert)")
 fi
+
+RESULT="$(osascript -l JavaScript - "${ARGS[@]}" <<'EOF' 2>/dev/null
+ObjC.import("AppKit");
+function run(argv) {
+  var defName = argv[0];
+  var entries = argv.slice(1).map(function (s) { var i = s.indexOf("|"); return { name: s.slice(0, i), label: s.slice(i + 1) }; });
+  var app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  app.activateIgnoringOtherApps(true);
+
+  var alert = $.NSAlert.alloc.init;
+  alert.messageText = "Transkribieren";
+  alert.informativeText = "Einstellungen für diese Aufnahme:";
+  alert.addButtonWithTitle("Starten");
+  alert.addButtonWithTitle("Abbrechen");
+
+  var W = 380, H = 64;
+  var view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, W, H));
+  function label(text, y) {
+    var t = $.NSTextField.labelWithString(text);
+    t.frame = $.NSMakeRect(0, y + 3, 70, 20);
+    view.addSubview(t);
+  }
+  function popup(items, y) {
+    var p = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(75, y, W - 75, 26), false);
+    items.forEach(function (i) { p.addItemWithTitle(i); });
+    view.addSubview(p);
+    return p;
+  }
+  label("Sprache:", 36);
+  var langs = ["Deutsch", "Englisch", "Automatisch"];
+  var langPop = popup(langs, 34);
+  label("Modell:", 4);
+  var modelPop = popup(entries.map(function (e) { return e.label; }), 2);
+  var idx = entries.map(function (e) { return e.name; }).indexOf(defName);
+  if (idx >= 0) modelPop.selectItemAtIndex(idx);
+  if (entries.length < 2) modelPop.enabled = false;
+
+  alert.accessoryView = view;
+  alert.window.level = 3; // Fenster bleibt im Vordergrund
+  if (alert.runModal != $.NSAlertFirstButtonReturn) return "";
+  return langs[langPop.indexOfSelectedItem] + "\t" + entries[modelPop.indexOfSelectedItem].name;
+}
+EOF
+)"
+[[ -z "$RESULT" ]] && exit 0   # Abbrechen
+CHOICE="${RESULT%%$'\t'*}"
+MODEL_NAME="${RESULT#*$'\t'}"
+case "$CHOICE" in
+  Deutsch)     LANG_CODE=de ;;
+  Englisch)    LANG_CODE=en ;;
+  Automatisch) LANG_CODE=auto ;;
+  *) exit 0 ;;
+esac
+[[ -z "${WHISPER_MODEL:-}" ]] && MODEL="$HOME/whisper/$MODEL_NAME"
 
 # 3) Transkribieren (Fortschritt siehst du in diesem Fenster)
 clear
