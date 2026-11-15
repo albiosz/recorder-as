@@ -30,11 +30,11 @@ fmt_time() {   # Sekunden -> "1 Std 05 Min" / "4 Min 12 s" / "35 s"
   elif (( s >= 60 )); then printf '%d Min %02d s' $((s / 60)) $((s % 60))
   else printf '%d s' "$s"; fi
 }
-progress_bar() {   # Prozent -> [██████░░░░]
+progress_bar() {   # Prozent -> [######....]
   local p="$1" w=30 filled i out=""
   filled=$(( p * w / 100 ))
   for ((i = 0; i < w; i++)); do
-    if (( i < filled )); then out="$out█"; else out="$out░"; fi
+    if (( i < filled )); then out="$out#"; else out="$out."; fi
   done
   printf '[%s]' "$out"
 }
