@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# __Aufnehmen.command – Meeting aufnehmen: Mikrofon + Ton des Macs (Zoom, Teams, Slack ...).
+# Doppelklick -> "Start" -> Meeting -> "Stopp". Ergebnis: eine .m4a in ~/Aufnahmen,
+# die du direkt mit __Transkribieren.command transkribieren kannst.
+#
+# Kein BlackHole nötig: Der Ton des Macs wird über ScreenCaptureKit abgegriffen.
+# Dafür ist ein kleines Swift-Programm eingebettet, das beim ersten Start
+# kompiliert wird (braucht die Xcode Command Line Tools: xcode-select --install).
+# Beim ersten Mal fragt macOS nach "Bildschirm- und Systemaudioaufnahme" und
+# "Mikrofon" für das Terminal. Beides erlauben.
+# Wichtig: Sag den anderen Teilnehmenden, dass du aufnimmst.
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MY_TTY="$(tty)"
+
+OUT_DIR="${AUFNAHMEN_ORDNER:-$HOME/Aufnahmen}"
+CACHE="$HOME/Library/Caches/transkribieren"
+
+RED=$'\033[1;31m'; GREEN=$'\033[1;32m'; BOLD=$'\033[1m'; RESET=$'\033[0m'
+
+close_window() {
+  nohup osascript -e "tell application \"Terminal\" to close (every window whose tty of selected tab is \"$MY_TTY\")" >/dev/null 2>&1 &
+  disown
+}
+fail() {
+  echo "${RED}$1${RESET}" >&2
+  osascript -e 'display dialog "Das hat nicht geklappt. Die Fehlermeldung steht im Terminal-Fenster." buttons {"OK"} default button "OK" with icon stop' >/dev/null 2>&1
+  exit 1
+}
+
+# ---------------------------------------------------------------
+# Eingebettetes Swift-Programm (nimmt Mac-Ton und Mikrofon getrennt auf)
+# ---------------------------------------------------------------
+read -r -d '' SWIFT_SRC <<'SWIFT'
+import Foundation
+import AVFoundation
+import ScreenCaptureKit
+
+// Nimmt Ton des Macs (System) und Mikrofon getrennt in zwei .m4a-Dateien auf.
+// Aufruf: aufnehmen <system.m4a> <mikro.m4a>
+// Beenden: SIGINT oder SIGTERM (die Dateien werden sauber abgeschlossen).
+
+func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
+
+final class Track {
+    let url: URL
+    private var writer: AVAssetWriter?
+    private var input: AVAssetWriterInput?
+    private let lock = NSLock()
+    private var peakValue: Float = 0
+    private(set) var buffers = 0
+
+    init(url: URL) { self.url = url }
+
+    func takePeak() -> Float {
+        lock.lock(); defer { lock.unlock() }
+        let p = peakValue; peakValue = 0; return p
+    }
+    var received: Bool { lock.lock(); defer { lock.unlock() }; return buffers > 0 }
+
+    private func measure(_ sb: CMSampleBuffer, _ asbd: AudioStreamBasicDescription) {
+        guard asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0, asbd.mBitsPerChannel == 32 else { return }
+        var size = 0
+        CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sb, bufferListSizeNeededOut: &size, bufferListOut: nil, bufferListSize: 0,
+            blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, blockBufferOut: nil)
+        guard size > 0 else { return }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+        defer { raw.deallocate() }
+        let ablp = raw.bindMemory(to: AudioBufferList.self, capacity: 1)
+        var block: CMBlockBuffer?
+        let st = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sb, bufferListSizeNeededOut: nil, bufferListOut: ablp, bufferListSize: size,
+            blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
+            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, blockBufferOut: &block)
+        guard st == noErr else { return }
+        var m: Float = 0
+        for b in UnsafeMutableAudioBufferListPointer(ablp) {
+            guard let d = b.mData else { continue }
+            let n = Int(b.mDataByteSize) / 4
+            let f = d.assumingMemoryBound(to: Float.self)
+            var i = 0
+            while i < n { m = max(m, abs(f[i])); i += 4 }
+        }
+        lock.lock(); peakValue = max(peakValue, m); lock.unlock()
+    }
+
+    func append(_ sb: CMSampleBuffer) {
+        guard sb.isValid, CMSampleBufferGetNumSamples(sb) > 0,
+              let fd = CMSampleBufferGetFormatDescription(sb),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fd)?.pointee else { return }
+        lock.lock(); buffers += 1; lock.unlock()
+        measure(sb, asbd)
+        if writer == nil {
+            let ch = max(1, Int(asbd.mChannelsPerFrame))
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: asbd.mSampleRate,
+                AVNumberOfChannelsKey: ch,
+                AVEncoderBitRateKey: 64000 * ch,
+            ]
+            guard let w = try? AVAssetWriter(outputURL: url, fileType: .m4a) else { log("Kann \(url.path) nicht anlegen"); return }
+            let inp = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+            inp.expectsMediaDataInRealTime = true
+            w.add(inp)
+            guard w.startWriting() else { log("Schreiben startet nicht: \(String(describing: w.error))"); return }
+            w.startSession(atSourceTime: sb.presentationTimeStamp)
+            writer = w; input = inp
+        }
+        if let inp = input, inp.isReadyForMoreMediaData { inp.append(sb) }
+    }
+
+    func finish() async {
+        guard let w = writer, let inp = input else { return }
+        inp.markAsFinished()
+        await w.finishWriting()
+    }
+}
+
+final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
+    let sys: Track, mic: Track
+    var stream: SCStream?
+    init(sys: Track, mic: Track) { self.sys = sys; self.mic = mic }
+
+    func start() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard let display = content.displays.first else { throw NSError(domain: "rec", code: 1, userInfo: [NSLocalizedDescriptionKey: "Kein Bildschirm gefunden"]) }
+        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let cfg = SCStreamConfiguration()
+        cfg.width = 2; cfg.height = 2                      // wir brauchen kein Bild
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+        cfg.capturesAudio = true
+        cfg.sampleRate = 48000
+        cfg.channelCount = 2
+        cfg.excludesCurrentProcessAudio = true
+        cfg.captureMicrophone = true
+        let s = SCStream(filter: filter, configuration: cfg, delegate: self)
+        let q = DispatchQueue(label: "audio")
+        try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: q)
+        try s.addStreamOutput(self, type: .microphone, sampleHandlerQueue: q)
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: q)
+        try await s.startCapture()
+        stream = s
+    }
+
+    func stop() async {
+        try? await stream?.stopCapture()
+        await sys.finish()
+        await mic.finish()
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        switch type {
+        case .audio: sys.append(sb)
+        case .microphone: mic.append(sb)
+        default: break
+        }
+    }
+    func stream(_ stream: SCStream, didStopWithError error: Error) { log("Aufnahme-Stream gestoppt: \(error.localizedDescription)") }
+}
+
+guard CommandLine.arguments.count >= 3 else { log("Aufruf: aufnehmen <system.m4a> <mikro.m4a>"); exit(2) }
+let sysTrack = Track(url: URL(fileURLWithPath: CommandLine.arguments[1]))
+let micTrack = Track(url: URL(fileURLWithPath: CommandLine.arguments[2]))
+let recorder = Recorder(sys: sysTrack, mic: micTrack)
+let started = Date()
+
+func bar(_ p: Float) -> String {
+    let level = min(8, Int((p * 3 * 8).rounded()))   // grob: 0.33 = voll
+    return "[" + String(repeating: "#", count: level) + String(repeating: ".", count: 8 - level) + "]"
+}
+
+var sources: [DispatchSourceSignal] = []
+for sig in [SIGINT, SIGTERM] {
+    signal(sig, SIG_IGN)
+    let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    src.setEventHandler {
+        Task {
+            await recorder.stop()
+            print("")
+            exit(0)
+        }
+    }
+    src.resume()
+    sources.append(src)
+}
+
+Task {
+    do { try await recorder.start() }
+    catch {
+        log("Konnte die Aufnahme nicht starten: \(error.localizedDescription)")
+        log("Tipp: Systemeinstellungen > Datenschutz & Sicherheit > Bildschirm- und Systemaudioaufnahme / Mikrofon: Terminal erlauben.")
+        exit(1)
+    }
+}
+
+let timer = DispatchSource.makeTimerSource(queue: .main)
+timer.schedule(deadline: .now() + 1, repeating: 1)
+timer.setEventHandler {
+    let t = Int(Date().timeIntervalSince(started))
+    let time = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
+    var line = "Aufnahme \(time)  Mac-Ton \(bar(sysTrack.takePeak()))  Mikro \(bar(micTrack.takePeak()))"
+    if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    print("\r\u{1B}[K" + line, terminator: "")
+    fflush(stdout)
+}
+timer.resume()
+dispatchMain()
+SWIFT
+
+# 1) Programm bereitstellen (wird nur kompiliert, wenn es fehlt oder sich geändert hat)
+if ! command -v swiftc >/dev/null 2>&1; then
+  fail "Der Swift-Compiler fehlt. Installieren mit: xcode-select --install  (danach diese Datei noch einmal starten)"
+fi
+HASH="$(printf '%s' "$SWIFT_SRC" | shasum | cut -c1-12)"
+BIN="$CACHE/aufnehmen-$HASH"
+if [[ ! -x "$BIN" ]]; then
+  clear
+  echo "Einmalige Einrichtung: Aufnahme-Programm wird erstellt ... (ca. eine halbe Minute)"
+  mkdir -p "$CACHE"
+  rm -f "$CACHE"/aufnehmen-*
+  printf '%s\n' "$SWIFT_SRC" > "$CACHE/aufnehmen.swift"
+  if ! swiftc -swift-version 5 -O -suppress-warnings "$CACHE/aufnehmen.swift" -o "$BIN"; then
+    rm -f "$BIN"
+    fail "Das Aufnahme-Programm konnte nicht erstellt werden. Siehe Fehlermeldung oben."
+  fi
+fi
+
+# 2) Start-Dialog
+ANSWER="$(osascript -e 'display dialog "Meeting aufnehmen?" & return & return & "Aufgenommen werden dein Mikrofon und der Ton deines Macs (Zoom, Teams, Slack ...)." & return & "Sag den anderen Teilnehmenden bitte, dass du aufnimmst." buttons {"Abbrechen", "Start"} default button "Start" with title "Aufnehmen"' 2>/dev/null)" || exit 0
+[[ "$ANSWER" != *"Start"* ]] && exit 0
+
+mkdir -p "$OUT_DIR" || fail "Ordner $OUT_DIR konnte nicht angelegt werden."
+TMP="$(mktemp -d -t aufnahme)"
+trap 'rm -rf "$TMP"' EXIT
+STAMP="$(date +%Y-%m-%d_%H-%M)"
+OUT="$OUT_DIR/Meeting_$STAMP.m4a"
+# Gibt es den Namen schon, hängen wir eine Nummer an
+N=2; while [[ -e "$OUT" ]]; do OUT="$OUT_DIR/Meeting_${STAMP}_$N.m4a"; N=$((N + 1)); done
+
+# 3) Aufnahme starten (läuft im Hintergrund, zeigt Zeit und Pegel in diesem Fenster)
+clear
+echo "${BOLD}Aufnahme läuft${RESET}  (Stopp im Dialog-Fenster)"
+echo "Datei: $OUT"
+echo
+"$BIN" "$TMP/mac.m4a" "$TMP/mikro.m4a" &
+REC_PID=$!
+
+sleep 2
+if ! kill -0 "$REC_PID" 2>/dev/null; then
+  wait "$REC_PID"
+  echo
+  fail "Die Aufnahme konnte nicht starten. Wahrscheinlich fehlt eine Berechtigung (siehe oben)."
+fi
+
+# 4) Warten, bis du auf "Stopp" klickst
+osascript -e 'display dialog "Die Aufnahme läuft." & return & "Klicke auf Stopp, wenn das Meeting vorbei ist." buttons {"Stopp"} default button "Stopp" with title "Aufnehmen"' >/dev/null 2>&1
+kill -INT "$REC_PID" 2>/dev/null
+wait "$REC_PID" 2>/dev/null
+echo
+echo
+echo "Speichere die Aufnahme ..."
+
+# 5) Beide Spuren zu einer Datei mischen
+HAVE_MAC=0; HAVE_MIC=0
+[[ -s "$TMP/mac.m4a" ]] && HAVE_MAC=1
+[[ -s "$TMP/mikro.m4a" ]] && HAVE_MIC=1
+
+if [[ $HAVE_MAC -eq 1 && $HAVE_MIC -eq 1 ]]; then
+  ffmpeg -y -loglevel error -i "$TMP/mac.m4a" -i "$TMP/mikro.m4a" \
+    -filter_complex "[0:a]aformat=channel_layouts=mono[a0];[1:a]aformat=channel_layouts=mono[a1];[a0][a1]amix=inputs=2:duration=longest:normalize=0[a]" \
+    -map "[a]" -c:a aac -b:a 96k "$OUT" || fail "Die Spuren konnten nicht gemischt werden."
+elif [[ $HAVE_MAC -eq 1 || $HAVE_MIC -eq 1 ]]; then
+  ONE="$TMP/mac.m4a"; [[ $HAVE_MAC -eq 0 ]] && ONE="$TMP/mikro.m4a"
+  echo "${RED}Achtung: Nur eine Quelle hat Ton geliefert ($( [[ $HAVE_MAC -eq 1 ]] && echo "Mac-Ton, kein Mikrofon" || echo "Mikrofon, kein Mac-Ton" )).${RESET}"
+  ffmpeg -y -loglevel error -i "$ONE" -ac 1 -c:a aac -b:a 96k "$OUT" || fail "Die Aufnahme konnte nicht gespeichert werden."
+else
+  fail "Es wurde kein Ton aufgenommen. Prüfe die Berechtigungen für das Terminal (Bildschirm- und Systemaudioaufnahme, Mikrofon)."
+fi
+
+echo "${GREEN}Gespeichert: $OUT${RESET}"
+
+# 6) Fertig-Dialog, optional gleich transkribieren
+BUTTONS='{"OK"}'; DEFAULT_BTN="OK"
+if [[ -x "$HERE/__Transkribieren.command" ]]; then
+  BUTTONS='{"OK", "Transkribieren"}'; DEFAULT_BTN="Transkribieren"
+fi
+ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
+if [[ "$ANSWER" == *"Transkribieren"* ]]; then
+  "$HERE/__Transkribieren.command" "$OUT"
+  exit $?
+fi
+close_window
+exit 0

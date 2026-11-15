@@ -93,7 +93,7 @@ in the right place and reports it in red if not.
 ## Usage
 
 1. Double-click **`__Transkribieren.command`**
-2. Choose a recording (the file dialog opens in the folder of the script)
+2. Choose a recording (the file dialog opens in `~/Aufnahmen`, or in the script's folder if that does not exist)
 3. In **one settings window**, choose the language (German is preselected; English or automatic detection) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Starten**
 4. Watch the progress in the Terminal window: a progress bar with percentage, elapsed time and an estimate of the remaining time. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
 
@@ -101,6 +101,30 @@ If something goes wrong, the Terminal window stays open and shows the error.
 
 `__Transkribieren.command` is self-contained. You can copy it on its own to any
 location, as long as the tools and the model are installed.
+
+## Recording meetings (Zoom, Teams, Slack, ...)
+
+Double-click **`__Aufnehmen.command`**, click **Start**, hold your meeting, click
+**Stopp**. Your microphone **and** the sound of your Mac are recorded into one
+file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog offers to
+transcribe it right away.
+
+- No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
+  captured with Apple's ScreenCaptureKit.
+- **First run:** a small helper program is compiled (about half a minute). This
+  needs the Xcode Command Line Tools (`xcode-select --install`; they are already
+  there if you use Homebrew).
+- **Permissions:** macOS asks to allow **Terminal** to record "Screen & System
+  Audio" (needed for the Mac's sound, no video is recorded) and the
+  **Microphone**. Allow both. If you denied it earlier: System Settings →
+  Privacy & Security.
+- While recording, the Terminal shows the elapsed time and a level meter for the
+  Mac's sound and your microphone. If a source stays empty, you will also get a
+  warning at the end.
+- Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- **Always tell the other participants that you are recording.** Recording a
+  conversation without consent is not allowed in many countries.
+- Use `AUFNAHMEN_ORDNER` to save somewhere other than `~/Aufnahmen`.
 
 ## Updating or switching models
 

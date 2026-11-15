@@ -28,6 +28,7 @@ snippets for the GUI.
 | `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Fertig" dialog → closes its Terminal window. |
 | `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
+| `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Start dialog → recording → Stop dialog → mix → offers to transcribe. Embeds a Swift program (see below). |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
@@ -115,6 +116,42 @@ Flow, top to bottom:
   name into `~/whisper/default-model`. The script does **not** overwrite
   `__Transkribieren.command` (a deliberate choice, so shared copies stay clean).
 
+## How `__Aufnehmen.command` works
+
+Goal: one click to record both sides of a meeting **without BlackHole/Loopback**.
+
+- The Mac's system audio and the microphone are captured with
+  **ScreenCaptureKit** (`SCStream` with `capturesAudio` and `captureMicrophone`;
+  the microphone output type needs macOS 15+). No video is used (the stream is
+  configured as 2x2 px, 1 fps, and screen frames are discarded).
+- The bash file embeds the **Swift source** (`read -r -d '' SWIFT_SRC <<'SWIFT'`; the
+  `read -d` form is used because bash 3.2 chokes on heredocs inside `$(...)`).
+  On first run it is compiled with `swiftc` into
+  `~/Library/Caches/transkribieren/aufnehmen-<hash of source>`; a changed source
+  gives a new hash and triggers a recompile automatically. Requires the Xcode
+  Command Line Tools (always present when Homebrew is). This keeps the app a
+  single, shareable file and avoids shipping an unsigned binary (Gatekeeper).
+- The Swift program writes **two separate files** (`mac.m4a`, `mikro.m4a`) via
+  `AVAssetWriter`, creating each writer lazily from the first buffer's format
+  (sample rate and channel count differ between the two sources). It prints a
+  status line with elapsed time and a rough level meter for both sources and warns
+  if no microphone audio arrives. It stops cleanly on SIGINT/SIGTERM.
+- Bash then mixes both files with `ffmpeg` (`amix`, mono, AAC) into
+  `~/Aufnahmen/Meeting_<date>_<time>.m4a` (or `$AUFNAHMEN_ORDNER`). If only one
+  source delivered audio it saves that one and warns in red. Stop is a blocking
+  `display dialog`; after it, the script sends SIGINT to the recorder.
+- The finished-dialog offers **Transkribieren**, which calls
+  `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
+  (skips the file picker) and otherwise starts its picker in
+  `$AUFNAHMEN_ORDNER` → `~/Aufnahmen` → the script's folder.
+- **Permissions (TCC):** the permission belongs to the app that launched the
+  process. For a double-click that is **Terminal**: it needs "Screen & System
+  Audio Recording" and "Microphone". When the process is started from another app
+  (for example an agent harness), that app is checked instead and the start
+  fails with "TCCs ... abgelehnt". An agent cannot grant these; ask the user.
+- Recording people requires their consent (user is in Austria/EU). The start
+  dialog reminds the user; keep that reminder.
+
 ## How `__Installieren.command` works
 
 Checks for Homebrew (does not auto-install it; prints the official command in red
@@ -168,6 +205,13 @@ full double-click run on a clean machine):
 
 Not verified end to end:
 
+- **`__Aufnehmen.command` actual capture:** the Swift source compiles, the embedded
+  copy is byte-identical to the tested source, and the ffmpeg mixing step was
+  tested with synthetic files. The real capture of system audio + microphone was
+  **not** tested, because the test environment had no Screen Recording
+  permission. First thing to check with the user: run it, grant the Terminal
+  permissions, record a short clip with sound playing and speaking, and confirm
+  both sources are audible in the result (the red warning appears if one is missing).
 - A full double-click run on a second, clean Mac (install script → model copy → transcription)
 - A real download through `__Modelle.command` (listing and parsing were tested; the download path was not run)
 

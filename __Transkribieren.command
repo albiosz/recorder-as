@@ -156,13 +156,20 @@ transkribiere() {
   return $RC
 }
 
-# 1) Datei auswählen (Mac-Fenster, startet im Ordner dieser Datei)
-FILE="$(osascript - "$HERE" <<'EOF' 2>/dev/null
+# Startordner der Dateiauswahl: $AUFNAHMEN_ORDNER, sonst ~/Aufnahmen, sonst der Ordner dieser Datei
+START_DIR="${AUFNAHMEN_ORDNER:-$HOME/Aufnahmen}"
+[[ -d "$START_DIR" ]] || START_DIR="$HERE"
+
+# 1) Datei: als Argument übergeben (z. B. von __Aufnehmen.command) oder im Mac-Fenster auswählen
+FILE="${1:-}"
+if [[ -z "$FILE" ]]; then
+  FILE="$(osascript - "$START_DIR" <<'EOF' 2>/dev/null
 on run argv
   POSIX path of (choose file with prompt "Audio- oder Videodatei auswählen" default location (POSIX file (item 1 of argv) as alias))
 end run
 EOF
 )" || exit 0
+fi
 [[ -z "$FILE" ]] && exit 0
 
 # 2) Einstellungen in EINEM Fenster: Sprache und Modell (Standard ist vorausgewählt)
