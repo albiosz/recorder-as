@@ -150,6 +150,14 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
   (skips the file picker) and otherwise starts its picker in
   `$AUFNAHMEN_ORDNER` → `~/Aufnahmen` → the script's folder.
+- **Microphone choice:** the Swift program picks the built-in microphone explicitly
+  (`microphoneCaptureDeviceID`), found via `AVCaptureDevice.DiscoverySession` and
+  filtered by transport type `bltn` (0x626C746E). Do not rely on `.builtInMicrophone`
+  alone: a Bluetooth headset (Sony WF-1000XM5) showed up under that type too, and
+  its microphone delivered only silence. If no built-in mic exists (Mac mini), it
+  falls back to the default input. A diagnostic log is written to
+  `~/Library/Caches/transkribieren/letzte-aufnahme.log`, and the script keeps its
+  Terminal window open with a warning if only one source delivered audio.
 - **Permissions (TCC):** the permission belongs to the app that launched the
   process. For a double-click that is **Terminal**: it needs "Screen & System
   Audio Recording" and "Microphone". When the process is started from another app

@@ -124,6 +124,9 @@ transcribe it right away.
   Mac's sound and your microphone. If a source stays empty, you will also get a
   warning at the end.
 - Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- The **built-in microphone of the Mac is always used**, not a connected Bluetooth
+  headset (headset microphones often deliver silence or switch the audio mode).
+  You can still wear headphones to listen.
 - **Always tell the other participants that you are recording.** Recording a
   conversation without consent is not allowed in many countries.
 - Use `AUFNAHMEN_ORDNER` to save somewhere other than `~/Aufnahmen`.

@@ -137,6 +137,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         cfg.channelCount = 2
         cfg.excludesCurrentProcessAudio = true
         cfg.captureMicrophone = true
+        // Immer das eingebaute Mikrofon des Macs nehmen, nicht das (Bluetooth-)Headset
+        // (Transport-Typ 'bltn' = eingebaut; Bluetooth-Geräte melden sich sonst auch als "Mikrofon")
+        let builtIn = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .microphone, .external], mediaType: .audio, position: .unspecified)
+            .devices.first { $0.transportType == 0x626C746E }
+        if let mic = builtIn {
+            cfg.microphoneCaptureDeviceID = mic.uniqueID
+            log("Aufnahme-Mikrofon: \(mic.localizedName) (eingebaut)")
+        } else {
+            log("Kein eingebautes Mikrofon gefunden, nehme das Standard-Mikrofon.")
+        }
         let s = SCStream(filter: filter, configuration: cfg, delegate: self)
         let q = DispatchQueue(label: "audio")
         try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: q)
