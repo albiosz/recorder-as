@@ -104,8 +104,10 @@ location, as long as the tools and the model are installed.
 
 ## Recording meetings (Zoom, Teams, Slack, ...)
 
-Double-click **`__Aufnehmen.command`**, click **Start**, hold your meeting, click
-**Stopp**. Your microphone **and** the sound of your Mac are recorded into one
+Double-click **`__Aufnehmen.command`**, click **Start**, hold your meeting, then
+click the red **● REC** item in the menu bar and choose **Aufnahme beenden**
+(or press Ctrl+C in the Terminal). No window stays on your screen while you
+record, and you can minimize the Terminal window. Your microphone **and** the sound of your Mac are recorded into one
 file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog offers to
 transcribe it right away.
 

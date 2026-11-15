@@ -28,7 +28,7 @@ snippets for the GUI.
 | `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Fertig" dialog → closes its Terminal window. |
 | `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
-| `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Start dialog → recording → Stop dialog → mix → offers to transcribe. Embeds a Swift program (see below). |
+| `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Start dialog → recording (menu bar item) → mix → offers to transcribe. Embeds a Swift program (see below). |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
@@ -138,8 +138,14 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   if no microphone audio arrives. It stops cleanly on SIGINT/SIGTERM.
 - Bash then mixes both files with `ffmpeg` (`amix`, mono, AAC) into
   `~/Aufnahmen/Meeting_<date>_<time>.m4a` (or `$AUFNAHMEN_ORDNER`). If only one
-  source delivered audio it saves that one and warns in red. Stop is a blocking
-  `display dialog`; after it, the script sends SIGINT to the recorder.
+  source delivered audio it saves that one and warns in red. Stopping happens via a
+  **menu bar item** (`NSStatusItem`, red "● REC hh:mm:ss", menu entry "Aufnahme
+  beenden") created by the Swift program itself (accessory activation policy, no
+  Dock icon, no window), so there is no dialog window that stays on screen and the
+  Terminal window can be minimized. Ctrl+C in the Terminal also works: the bash
+  script traps INT, waits in a loop until the recorder has exited, then mixes. (A
+  blocking `display dialog` was used first and replaced because it cannot be
+  minimized.)
 - The finished-dialog offers **Transkribieren**, which calls
   `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
   (skips the file picker) and otherwise starts its picker in

@@ -36,6 +36,7 @@ read -r -d '' SWIFT_SRC <<'SWIFT'
 import Foundation
 import AVFoundation
 import ScreenCaptureKit
+import AppKit
 
 // Nimmt Ton des Macs (System) und Mikrofon getrennt in zwei .m4a-Dateien auf.
 // Aufruf: aufnehmen <system.m4a> <mikro.m4a>
@@ -195,18 +196,50 @@ Task {
     }
 }
 
+// Menüleisten-Symbol statt Dialog-Fenster: zeigt die Zeit, Klick -> "Aufnahme beenden"
+final class MenuHandler: NSObject {
+    @objc func stopTapped() {
+        Task {
+            await recorder.stop()
+            print("")
+            exit(0)
+        }
+    }
+}
+let menuHandler = MenuHandler()
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+let menu = NSMenu()
+let infoItem = NSMenuItem(title: "Aufnahme läuft", action: nil, keyEquivalent: "")
+infoItem.isEnabled = false
+menu.addItem(infoItem)
+menu.addItem(NSMenuItem.separator())
+let stopItem = NSMenuItem(title: "Aufnahme beenden", action: #selector(MenuHandler.stopTapped), keyEquivalent: "")
+stopItem.target = menuHandler
+menu.addItem(stopItem)
+statusItem.menu = menu
+
+func setStatusTitle(_ text: String) {
+    statusItem.button?.attributedTitle = NSAttributedString(
+        string: text,
+        attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)])
+}
+setStatusTitle("● REC 00:00:00")
+
 let timer = DispatchSource.makeTimerSource(queue: .main)
 timer.schedule(deadline: .now() + 1, repeating: 1)
 timer.setEventHandler {
     let t = Int(Date().timeIntervalSince(started))
     let time = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
+    setStatusTitle("● REC \(time)")
     var line = "Aufnahme \(time)  Mac-Ton \(bar(sysTrack.takePeak()))  Mikro \(bar(micTrack.takePeak()))"
     if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
 }
 timer.resume()
-dispatchMain()
+app.run()
 SWIFT
 
 # 1) Programm bereitstellen (wird nur kompiliert, wenn es fehlt oder sich geändert hat)
@@ -241,7 +274,9 @@ N=2; while [[ -e "$OUT" ]]; do OUT="$OUT_DIR/Meeting_${STAMP}_$N.m4a"; N=$((N + 
 
 # 3) Aufnahme starten (läuft im Hintergrund, zeigt Zeit und Pegel in diesem Fenster)
 clear
-echo "${BOLD}Aufnahme läuft${RESET}  (Stopp im Dialog-Fenster)"
+echo "${BOLD}Aufnahme läuft${RESET}"
+echo "Beenden: oben in der Menüleiste auf ${RED}● REC${RESET} klicken -> \"Aufnahme beenden\" (oder Strg+C)."
+echo "Dieses Fenster kannst du minimieren."
 echo "Datei: $OUT"
 echo
 "$BIN" "$TMP/mac.m4a" "$TMP/mikro.m4a" &
@@ -254,10 +289,13 @@ if ! kill -0 "$REC_PID" 2>/dev/null; then
   fail "Die Aufnahme konnte nicht starten. Wahrscheinlich fehlt eine Berechtigung (siehe oben)."
 fi
 
-# 4) Warten, bis du auf "Stopp" klickst
-osascript -e 'display dialog "Die Aufnahme läuft." & return & "Klicke auf Stopp, wenn das Meeting vorbei ist." buttons {"Stopp"} default button "Stopp" with title "Aufnehmen"' >/dev/null 2>&1
-kill -INT "$REC_PID" 2>/dev/null
-wait "$REC_PID" 2>/dev/null
+# 4) Warten, bis die Aufnahme beendet wird: Menüleiste "Aufnahme beenden" oder Strg+C
+#    (Strg+C geht an das Aufnahme-Programm und an dieses Skript; das Skript macht weiter.)
+trap ':' INT
+while kill -0 "$REC_PID" 2>/dev/null; do
+  wait "$REC_PID" 2>/dev/null
+done
+trap - INT
 echo
 echo
 echo "Speichere die Aufnahme ..."
