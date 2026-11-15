@@ -210,22 +210,16 @@ and **never overwrite the user's `.txt` transcripts**.
 Done and verified in pieces (scripts were tested part by part, not always as a
 full double-click run on a clean machine):
 
-- Single-file transcription app, file dialog starting in the script's folder
+- Single-file transcription app, file dialog starting in ~/Aufnahmen (or $AUFNAHMEN_ORDNER)
 - Single settings window: language (German default), model, timestamps
 - `__Installieren.command` with a prominent red model warning
 - `__Modelle.command` with live list, descriptions, download and default handling
 - Optional Silero VAD, used automatically when present
 - Timestamps, progress bar with ETA, auto-closing Terminal window, English README
+- `__Aufnehmen.command`: records microphone (always the built-in one) + Mac audio, stop via menu bar item; confirmed working by the user on their Mac with Bluetooth headphones connected. Still untested: macOS versions older than 15 and Macs without a built-in microphone (fallback path)
 
 Not verified end to end:
 
-- **`__Aufnehmen.command` actual capture:** the Swift source compiles, the embedded
-  copy is byte-identical to the tested source, and the ffmpeg mixing step was
-  tested with synthetic files. The real capture of system audio + microphone was
-  **not** tested, because the test environment had no Screen Recording
-  permission. First thing to check with the user: run it, grant the Terminal
-  permissions, record a short clip with sound playing and speaking, and confirm
-  both sources are audible in the result (the red warning appears if one is missing).
 - A full double-click run on a second, clean Mac (install script → model copy → transcription)
 - A real download through `__Modelle.command` (listing and parsing were tested; the download path was not run)
 
@@ -233,5 +227,6 @@ Not verified end to end:
 
 - Timestamps per minute instead of per whisper segment
 - English UI or a language switch for the dialogs
-- Speaker separation (diarization), SRT/VTT export as an option
+- Speaker separation (diarization): discussed, user decided it is not needed; whisper.cpp only offers stereo `--diarize` and English-only `-tdrz`, real diarization would need pyannote or similar
+- SRT/VTT export as an option
 - Letting `__Installieren.command` also offer the Silero VAD download
