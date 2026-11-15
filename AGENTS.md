@@ -1,0 +1,179 @@
+# AGENTS.md
+
+Guidance for AI agents (and humans) continuing work on this project.
+Read this first, then `README.md` (user-facing, English).
+
+## What this project is
+
+A tiny macOS tool to transcribe audio/video **locally** with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp). The user double-clicks a
+`.command` file, picks a recording, and gets a `.txt` next to it. Nothing is
+uploaded. It is a personal tool that is also shared with a few other people, so
+it has to stay easy to install and easy to copy to another Mac.
+
+There is **no build system, no package manager, no test suite**. Everything is
+plain `bash` with small embedded AppleScript / JXA (JavaScript for Automation)
+snippets for the GUI.
+
+- Repo: `git@github.com:albiosz/transkribieren.git` (private), branch `main`
+- Working copy: `~/Code/transkribieren`
+- Language: user-facing UI strings and script comments are **German**; `README.md`
+  and this file are **English** (so the GitHub page is usable for everyone).
+  Commit messages so far are German.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Fertig" dialog → closes its Terminal window. |
+| `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
+| `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
+| `README.md` | User documentation (English). Keep in sync with behavior. |
+| `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
+
+The leading `__` in the file names is **intentional** (sorts them to the top of the
+folder for the user). Do not rename them.
+
+## Runtime layout on the user's machine
+
+```
+~/whisper/
+├── ggml-large-v3.bin            model(s), downloaded or copied by the user
+├── ggml-large-v3-turbo.bin
+├── ggml-silero-v5.1.2.bin       optional VAD model (skips silence); used automatically if present
+└── default-model                one line: file name of the default model (written by __Modelle.command)
+```
+
+Model selection precedence in `__Transkribieren.command`:
+`WHISPER_MODEL` env var → file name in `~/whisper/default-model` → `ggml-large-v3.bin`.
+`WHISPER_VAD_MODEL` overrides the VAD path. The model itself is **never** part of
+the repo (about 3 GB) and the installer deliberately does not download it: the
+user copies it from another Mac. Keep it that way.
+
+## How `__Transkribieren.command` works
+
+Flow, top to bottom:
+
+1. Setup: `PATH` gets `/opt/homebrew/bin:/usr/local/bin` (double-clicked scripts
+   have a minimal PATH), `HERE` = folder of the script, `MY_TTY="$(tty)"`.
+2. Helper functions: `fmt_time`, `progress_bar`, then `transkribiere()` (the actual
+   transcription; this used to be a separate `transkribieren.sh`, merged so the
+   app is a **single file** that can be copied alone).
+3. File picker via AppleScript `choose file`, `default location` = `$HERE`
+   (the script's folder is passed in as `argv`).
+4. **One settings window** (language + model + timestamps checkbox), built in JXA
+   with `NSAlert` and an accessory view. Data goes in as `argv`
+   (`<default-file>`, then `<file name>|<label>` per model) and comes out as
+   `Language<TAB>model-file<TAB>0|1`. Classic AppleScript `choose from list` cannot
+   combine several controls, which is why JXA is used.
+5. `transkribiere "$FILE" "$LANG_CODE" "$TIMES"` runs ffmpeg (to 16 kHz mono WAV)
+   and whisper, shows progress, writes `<recording>.txt`.
+6. Success: `display dialog "Fertig!"` (with "Im Finder zeigen"), then the Terminal
+   window is closed. Failure: error dialog, **window stays open** so the user can
+   read the message.
+
+### Decisions and gotchas learned the hard way
+
+- **Timestamps:** whisper's `-otxt` output *never* contains timestamps (`-nt` only
+  affects stdout). With timestamps on, the script writes WebVTT (`-ovtt`) and
+  converts it with `awk` to lines like `[00:12:34] text`, then deletes the `.vtt`.
+  One marker per whisper segment (seconds to ~30 s), not per minute. With VAD
+  active, times still refer to the original recording.
+- **Progress bar:** whisper's `-pp` prints `progress = N%` on **stderr**. stdout is
+  discarded (`2>&1 >/dev/null`), stderr goes through `tee` into a temp log and a
+  `while read` loop that parses the percentage. The log is shown (last 15 lines)
+  only if whisper fails. ETA = elapsed time since the first progress line,
+  scaled by percentage. With VAD, whisper sometimes reports >100 %, so it is
+  capped at 100.
+  - The bar uses **ASCII only** (`#` and `.`). Double-click launches have no UTF-8
+    locale, and block characters rendered as `??`.
+  - The line is **truncated to the terminal width** (`stty size </dev/tty`) and
+    redrawn with `\r\033[K`. If it is longer than the window it wraps and `\r` no
+    longer overwrites it, producing stacked bars. Keep the ETA before the elapsed
+    time so it survives truncation.
+- **Closing the Terminal window** (success only): a background `osascript` closes
+  the window whose `tty of selected tab` equals `MY_TTY`, so other Terminal windows
+  are untouched. macOS asks for Automation permission on the first run.
+- **bash 3.2:** macOS ships `/bin/bash` 3.2. No associative arrays, no `mapfile`,
+  no `${var,,}`; `source <(...)` is unreliable, use `eval "$(...)"`. Always run
+  `bash -n` after edits.
+- **Shared copies:** keep `__Transkribieren.command` independent of other files in
+  the repo. Do not reintroduce a dependency on a separate script.
+
+## How `__Modelle.command` works
+
+- Model list: `https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main?expand=true`
+  (JSON with `path`, real `size`, `lastCommit.date`), parsed with JXA, filtered to
+  `ggml-*.bin`, sorted newest first. Download URL:
+  `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/<name>`.
+- `describe()` derives a short German speed-vs-accuracy description **from the file
+  name** (tiny/base/small/medium/large-v1/v2/v3/v3-turbo, plus suffixes `.en`,
+  `-q5_*`, `-q8_0`). Unknown names get "neues Modell (keine Beschreibung
+  hinterlegt)". When a new model family appears, add a `case` branch there.
+- Downloads go to `<name>.part` with `curl -C -` (resumable), the size is verified
+  against the API, then the file is renamed. Setting the default writes the file
+  name into `~/whisper/default-model`. The script does **not** overwrite
+  `__Transkribieren.command` (a deliberate choice, so shared copies stay clean).
+
+## How `__Installieren.command` works
+
+Checks for Homebrew (does not auto-install it; prints the official command in red
+instead), runs `brew install ffmpeg whisper-cpp`, creates `~/whisper`, opens it in
+Finder, and prints a **red box** explaining that the model must be placed at
+`~/whisper/ggml-large-v3.bin`, otherwise nothing works. It also mentions the
+optional Silero VAD file.
+
+## Working on this project
+
+- Edit directly in `~/Code/transkribieren`. Older copies in `~/Aufnahmen` or
+  `~/transkribieren` may be stale; do not treat them as the source of truth.
+- After every change: `bash -n <file>.command`, keep `README.md` in sync
+  (English), commit, push. Commit messages end with the attribution line the
+  harness asks for.
+- Keep new user-visible strings German, comments German, docs English.
+- Do not add dependencies beyond `ffmpeg` and `whisper-cpp` (both via Homebrew).
+- Never commit `*.bin`, recordings or transcripts.
+
+### How to test (there is no test suite)
+
+Real recordings and models live on the user's machine, so test with scratch files
+and **never overwrite the user's `.txt` transcripts**.
+
+- **Syntax:** `bash -n __Transkribieren.command` (and the others).
+- **Functions in isolation:** extract with `sed` and `eval`, for example
+  `eval "$(sed -n '/^transkribiere() {/,/^}/p' __Transkribieren.command)"`, after
+  setting `MODEL`, `VAD_MODEL` and `PATH`. Use a copy of a short recording or a
+  clip cut with `ffmpeg -ss <start> -t <seconds>` in a scratch directory.
+- **Settings window without clicking:** a copy of the JXA code with
+  `alert.buttons.objectAtIndex(0).performSelectorWithObjectAfterDelayInModes("performClick:", null, 1.0, $.NSArray.arrayWithObject($.NSRunLoopCommonModes))`
+  inserted before `runModal` presses "Starten" after one second.
+- **Narrow Terminal / progress line:** run through a pty with a fixed width, e.g.
+  `script -q /dev/null /bin/bash -c "stty cols 50; ..."`, then split the output on
+  `\r` and check line lengths.
+- **Locale problems:** reproduce double-click conditions with `LC_ALL=C`.
+- Dialogs block until a human answers; do not launch them in a way that leaves the
+  user with unexpected windows.
+
+## Status
+
+Done and verified in pieces (scripts were tested part by part, not always as a
+full double-click run on a clean machine):
+
+- Single-file transcription app, file dialog starting in the script's folder
+- Single settings window: language (German default), model, timestamps
+- `__Installieren.command` with a prominent red model warning
+- `__Modelle.command` with live list, descriptions, download and default handling
+- Optional Silero VAD, used automatically when present
+- Timestamps, progress bar with ETA, auto-closing Terminal window, English README
+
+Not verified end to end:
+
+- A full double-click run on a second, clean Mac (install script → model copy → transcription)
+- A real download through `__Modelle.command` (listing and parsing were tested; the download path was not run)
+
+## Ideas that came up but are not built
+
+- Timestamps per minute instead of per whisper segment
+- English UI or a language switch for the dialogs
+- Speaker separation (diarization), SRT/VTT export as an option
+- Letting `__Installieren.command` also offer the Silero VAD download
