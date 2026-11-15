@@ -12,7 +12,15 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MY_TTY="$(tty)"
 
-MODEL="${WHISPER_MODEL:-$HOME/whisper/ggml-large-v3.bin}"
+# Modell: Umgebungsvariable > Datei ~/whisper/default-model (setzt __Modelle.command) > large-v3
+DEFAULT_FILE="$HOME/whisper/default-model"
+if [[ -n "${WHISPER_MODEL:-}" ]]; then
+  MODEL="$WHISPER_MODEL"
+elif [[ -s "$DEFAULT_FILE" ]]; then
+  MODEL="$HOME/whisper/$(head -n 1 "$DEFAULT_FILE" | tr -d '\r\n')"
+else
+  MODEL="$HOME/whisper/ggml-large-v3.bin"
+fi
 VAD_MODEL="${WHISPER_VAD_MODEL:-$HOME/whisper/ggml-silero-v5.1.2.bin}"
 
 # ---------------------------------------------------------------

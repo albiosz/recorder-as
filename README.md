@@ -94,13 +94,26 @@ If something goes wrong, the Terminal window stays open and shows the error.
 `__Transkribieren.command` is self-contained. You can copy it on its own to any
 location, as long as the tools and the model are installed.
 
+## Updating or switching models
+
+Double-click **`__Modelle.command`**. It asks Hugging Face for the current list of
+whisper.cpp models (newest first), shows size and date, and marks what you
+already have and what is the current default. Pick a model and it will:
+
+1. download it to `~/whisper` (after asking, the files can be up to 3 GB; an interrupted download resumes on the next run),
+2. optionally set it as the new default for `__Transkribieren.command`.
+
+The default is stored in the text file `~/whisper/default-model` (just the file
+name). Without that file, `ggml-large-v3.bin` is used. To update the program
+itself (needed for some new models), run `brew upgrade whisper-cpp`.
+
 ## Configuration
 
 Different model paths can be set via environment variables:
 
 | Variable | Default |
 |---|---|
-| `WHISPER_MODEL` | `~/whisper/ggml-large-v3.bin` |
+| `WHISPER_MODEL` | model from `~/whisper/default-model`, else `~/whisper/ggml-large-v3.bin` |
 | `WHISPER_VAD_MODEL` | `~/whisper/ggml-silero-v5.1.2.bin` |
 
 ## Troubleshooting
