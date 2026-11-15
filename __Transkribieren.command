@@ -24,10 +24,10 @@ fi
 VAD_MODEL="${WHISPER_VAD_MODEL:-$HOME/whisper/ggml-silero-v5.1.2.bin}"
 
 # ---------------------------------------------------------------
-# Transkription: transkribiere <datei> <sprache: auto|de|en>
+# Transkription: transkribiere <datei> <sprache: auto|de|en> <zeitmarken: 1|0>
 # ---------------------------------------------------------------
 transkribiere() {
-  local INPUT="$1" LANG_CODE="${2:-auto}"
+  local INPUT="$1" LANG_CODE="${2:-auto}" TIMES="${3:-1}"
 
   if [[ ! -f "$INPUT" ]]; then
     echo "Datei nicht gefunden: $INPUT" >&2
@@ -84,8 +84,23 @@ transkribiere() {
   fi
 
   echo "2/2 Transkribiere (Sprache: $LANG_CODE) ... das kann etwas dauern."
-  "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" -otxt -of "$OUT_PREFIX" -nt "${EXTRA_ARGS[@]}"
+  # Die .txt-Datei von Whisper hat nie Zeitmarken. Mit Zeitmarken schreiben wir
+  # deshalb WebVTT und machen daraus selbst die Textdatei.
+  local FORMAT_ARGS=(-otxt)
+  [[ "$TIMES" == 1 ]] && FORMAT_ARGS=(-ovtt)
+  "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" "${FORMAT_ARGS[@]}" -of "$OUT_PREFIX" -nt "${EXTRA_ARGS[@]}"
   local RC=$?
+
+  # VTT -> Text:  "00:12:34.000 --> 00:12:40.000" + "Text"  ->  "[00:12:34] Text"
+  if [[ "$TIMES" == 1 ]]; then
+    if [[ $RC -eq 0 && -f "$OUT_PREFIX.vtt" ]]; then
+      awk '/ --> / { t = substr($1, 1, 8); next }
+           /^WEBVTT/ || /^[[:space:]]*$/ { next }
+           { sub(/^ +/, ""); print "[" t "] " $0 }' "$OUT_PREFIX.vtt" > "$OUT_PREFIX.txt"
+      RC=$?
+    fi
+    rm -f "$OUT_PREFIX.vtt"
+  fi
 
   rm -f "$TMP_WAV"
   return $RC
@@ -134,7 +149,7 @@ function run(argv) {
   alert.addButtonWithTitle("Starten");
   alert.addButtonWithTitle("Abbrechen");
 
-  var W = 380, H = 64;
+  var W = 380, H = 96;
   var view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, W, H));
   function label(text, y) {
     var t = $.NSTextField.labelWithString(text);
@@ -147,25 +162,31 @@ function run(argv) {
     view.addSubview(p);
     return p;
   }
-  label("Sprache:", 36);
+  label("Sprache:", 68);
   var langs = ["Deutsch", "Englisch", "Automatisch"];
-  var langPop = popup(langs, 34);
-  label("Modell:", 4);
-  var modelPop = popup(entries.map(function (e) { return e.label; }), 2);
+  var langPop = popup(langs, 66);
+  label("Modell:", 36);
+  var modelPop = popup(entries.map(function (e) { return e.label; }), 34);
   var idx = entries.map(function (e) { return e.name; }).indexOf(defName);
   if (idx >= 0) modelPop.selectItemAtIndex(idx);
   if (entries.length < 2) modelPop.enabled = false;
+  var cb = $.NSButton.checkboxWithTitleTargetAction("Zeitmarken im Text (z. B. [00:12:34])", null, null);
+  cb.frame = $.NSMakeRect(75, 4, W - 75, 22);
+  cb.state = 1;
+  view.addSubview(cb);
 
   alert.accessoryView = view;
   alert.window.level = 3; // Fenster bleibt im Vordergrund
   if (alert.runModal != $.NSAlertFirstButtonReturn) return "";
-  return langs[langPop.indexOfSelectedItem] + "\t" + entries[modelPop.indexOfSelectedItem].name;
+  return langs[langPop.indexOfSelectedItem] + "\t" + entries[modelPop.indexOfSelectedItem].name + "\t" + (cb.state == 1 ? 1 : 0);
 }
 EOF
 )"
 [[ -z "$RESULT" ]] && exit 0   # Abbrechen
 CHOICE="${RESULT%%$'\t'*}"
-MODEL_NAME="${RESULT#*$'\t'}"
+REST="${RESULT#*$'\t'}"
+MODEL_NAME="${REST%%$'\t'*}"
+TIMES="${REST#*$'\t'}"
 case "$CHOICE" in
   Deutsch)     LANG_CODE=de ;;
   Englisch)    LANG_CODE=en ;;
@@ -179,9 +200,10 @@ clear
 echo "Datei:   $FILE"
 echo "Sprache: $CHOICE"
 echo "Modell:  $(basename "$MODEL")"
+[[ "$TIMES" == 1 ]] && echo "Zeitmarken: ja" || echo "Zeitmarken: nein"
 echo
 
-if transkribiere "$FILE" "$LANG_CODE"; then
+if transkribiere "$FILE" "$LANG_CODE" "$TIMES"; then
   OUT="${FILE%.*}.txt"
   ANSWER="$(osascript -e "display dialog \"Fertig!\" & return & return & \"$(basename "$OUT")\" buttons {\"OK\", \"Im Finder zeigen\"} default button \"OK\"" 2>/dev/null)"
   if [[ "$ANSWER" == *"Im Finder zeigen"* ]]; then

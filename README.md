@@ -7,6 +7,14 @@ with the transcript. Everything runs **locally on your Mac** using
 The result has the same name as the recording, with a `.txt` extension, and is
 saved right next to it.
 
+By default every section of the transcript starts with a timestamp, so you can
+see when something was said:
+
+```
+[00:00:01] First sentences ...
+[00:00:23] Next section ...
+```
+
 > The dialogs and messages of the scripts are in German.
 
 ## Requirements
@@ -86,7 +94,7 @@ in the right place and reports it in red if not.
 
 1. Double-click **`__Transkribieren.command`**
 2. Choose a recording (the file dialog opens in the folder of the script)
-3. In **one settings window**, choose the language (German is preselected; English or automatic detection) and the model (the default is preselected, and every model in `~/whisper` is available), then click **Starten**
+3. In **one settings window**, choose the language (German is preselected; English or automatic detection) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Starten**
 4. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
 
 If something goes wrong, the Terminal window stays open and shows the error.
