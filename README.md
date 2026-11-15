@@ -131,6 +131,21 @@ transcribe it right away.
   conversation without consent is not allowed in many countries.
 - Use `AUFNAHMEN_ORDNER` to save somewhere other than `~/Aufnahmen`.
 
+### Starting the recording quickly (Spotlight or keyboard shortcut)
+
+Spotlight and Siri are not allowed to open `.command` files in Terminal
+(macOS says "Siri is not allowed to open documents in Terminal"). Run
+**`__App-erstellen.command`** once. It creates two small starter apps,
+`~/Applications/Aufnehmen.app` and `~/Applications/Record.app`, that open
+`__Aufnehmen.command` in Terminal.
+
+- Press **Cmd+Space**, type `Aufnehmen` or `Record`, press Enter.
+- The first time, macOS asks whether the app may control Terminal. Allow it.
+- **Keyboard shortcut:** open the Shortcuts app, create a shortcut with the action
+  "Open App" → Aufnehmen, and add a keyboard shortcut in its details.
+- If you move the project folder, run `__App-erstellen.command` again (the apps
+  point to the script in the folder they were created from).
+
 ## Updating or switching models
 
 Double-click **`__Modelle.command`**. It asks Hugging Face for the current list of

@@ -29,6 +29,7 @@ snippets for the GUI.
 | `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
 | `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Start dialog → recording (menu bar item) → mix → offers to transcribe. Embeds a Swift program (see below). |
+| `__App-erstellen.command` | Creates `~/Applications/Aufnehmen.app` and `Record.app` (tiny AppleScript applets) that open `__Aufnehmen.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
@@ -165,6 +166,18 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   fails with "TCCs ... abgelehnt". An agent cannot grant these; ask the user.
 - Recording people requires their consent (user is in Austria/EU). The start
   dialog reminds the user; keep that reminder.
+
+## How `__App-erstellen.command` works
+
+Spotlight/Siri cannot open `.command` files in Terminal directly (error: "Siri ist
+nicht erlaubt, Dokumente in Terminal zu öffnen"). The script builds two applets
+with `osacompile` (`Aufnehmen.app`, `Record.app`, so both names work in Spotlight)
+whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/__Aufnehmen.command'"`.
+The path is baked in (so the apps break if the folder moves; re-run the script).
+The applet needs a one-time Automation permission to control Terminal. The recording
+permissions (Screen Recording, Microphone) stay with **Terminal**, because the
+script still runs inside it. The keyboard shortcut is set up by the user in the
+Shortcuts app (action "Open App"); it cannot be scripted from here.
 
 ## How `__Installieren.command` works
 
