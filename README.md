@@ -126,8 +126,8 @@ transcribe it right away.
   warning at the end.
 - Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
 - **You can see that it really records:** the Terminal line and the menu bar menu
-  show how much audio is already written to the file and its size, and you get a
-  sound plus a notification if recording stops. When you finish, the dialog shows
+  show how much audio is already written to the file and its size, and the menu bar shows
+  "(pausiert)" if recording stops. There is deliberately no sound or notification. When you finish, the dialog shows
   the length of the file next to how long the recording ran, and warns if minutes
   are missing.
 - **Closing the lid / sleep:** while the Mac sleeps nothing is recorded. When it wakes

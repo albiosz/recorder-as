@@ -311,15 +311,7 @@ IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFSt
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac geht schlafen") }
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac ist aufgewacht") }
 
-var lastTotal = 0, stalled = 0, alarmed = false
-func alarm(_ text: String, sound: String) {
-    log(text)
-    NSSound(named: NSSound.Name(sound))?.play()
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    p.arguments = ["-e", "display notification \"\(text)\" with title \"Aufnahme\""]
-    try? p.run()
-}
+var lastTotal = 0, stalled = 0
 let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
 
 let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -340,12 +332,6 @@ timer.setEventHandler {
     let mb = Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576
     setStatusTitle(paused ? "● REC \(time) (pausiert)" : "● REC \(time)")
     infoItem.title = "In Datei geschrieben: \(written)  ·  \(String(format: "%.1f", mb)) MB"
-    // Alarm (Ton + Mitteilung), wenn die Aufnahme ausfällt; Entwarnung, wenn sie wieder läuft
-    if stalled == 10 || (stalled > 10 && stalled % 30 == 0) {
-        alarm("Achtung: Die Aufnahme nimmt gerade NICHT auf!", sound: "Basso"); alarmed = true
-    } else if alarmed && stalled == 0 {
-        alarm("Die Aufnahme läuft wieder.", sound: "Glass"); alarmed = false
-    }
     let sp = sysTrack.takePeak(), mp = micTrack.takePeak()
     var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))  Datei \(written) / \(String(format: "%.1f", mb)) MB"
     if paused { line += "  PAUSIERT, Neustart ..." }
