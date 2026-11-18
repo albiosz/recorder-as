@@ -151,6 +151,17 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
   (skips the file picker) and otherwise starts its picker in
   `$AUFNAHMEN_ORDNER` → `~/Aufnahmen` → the script's folder.
+- **Proof that it records:** the status line, the menu item and the final check show
+  what is really written, not the clock. The Swift `Track` counts the seconds of
+  audio that `AVAssetWriterInput.append` accepted (`writtenSeconds`) and counts
+  dropped buffers; the file size is read from disk (the m4a grows while recording).
+  Terminal line: `Datei hh:mm:ss / x.x MB`; menu bar menu: "In Datei geschrieben". If no
+  audio arrives for 10 s, `alarm()` plays a sound and posts a notification (again
+  every 30 s), and announces when it resumes. After mixing, bash compares the length
+  of the final file (`ffprobe`) with the elapsed wall-clock time and shows the
+  length in the done dialog; if more than 30 s and 5 % are missing it warns in red
+  and keeps the window open. The alarm path itself was not exercised (needs a
+  stall longer than 10 s).
 - **Sleep / lid closed:** when the Mac sleeps, the `SCStream` dies (the delegate gets
   "Keine Displays oder Fenster für die Aufnahme gefunden") and **never resumes by
   itself**; the old version then kept showing "recording" while writing nothing (a

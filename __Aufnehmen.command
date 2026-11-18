@@ -53,6 +53,8 @@ final class Track {
     private let lock = NSLock()
     private var peakValue: Float = 0
     private(set) var buffers = 0
+    private var written: Double = 0
+    private var dropped = 0
 
     init(url: URL) { self.url = url }
 
@@ -112,7 +114,19 @@ final class Track {
             w.startSession(atSourceTime: sb.presentationTimeStamp)
             writer = w; input = inp
         }
-        if let inp = input, inp.isReadyForMoreMediaData { inp.append(sb) }
+        if let inp = input, inp.isReadyForMoreMediaData, inp.append(sb) {
+            lock.lock(); written += CMTimeGetSeconds(CMSampleBufferGetDuration(sb)); lock.unlock()
+        } else {
+            lock.lock(); dropped += 1; lock.unlock()
+        }
+    }
+
+    // Sekunden Ton, die wirklich in die Datei geschrieben wurden (nicht Uhrzeit!)
+    var writtenSeconds: Double { lock.lock(); defer { lock.unlock() }; return written }
+    var droppedBuffers: Int { lock.lock(); defer { lock.unlock() }; return dropped }
+    var fileBytes: Int64 {
+        let n = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+        return n ?? 0
     }
 
     func finish() async {
@@ -297,7 +311,15 @@ IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFSt
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac geht schlafen") }
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac ist aufgewacht") }
 
-var lastTotal = 0, stalled = 0
+var lastTotal = 0, stalled = 0, alarmed = false
+func alarm(_ text: String, sound: String) {
+    log(text)
+    NSSound(named: NSSound.Name(sound))?.play()
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    p.arguments = ["-e", "display notification \"\(text)\" with title \"Aufnahme\""]
+    try? p.run()
+}
 let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
 
 let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -312,11 +334,24 @@ timer.setEventHandler {
     if stalled >= 4 { recorder.restart("seit \(stalled) s keine Audiodaten") }
     if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); try? await recorder.stream?.stopCapture() } }
     let paused = stalled >= 3 || recorder.isRestarting
+    // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
+    let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
+    let written = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
+    let mb = Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576
     setStatusTitle(paused ? "● REC \(time) (pausiert)" : "● REC \(time)")
+    infoItem.title = "In Datei geschrieben: \(written)  ·  \(String(format: "%.1f", mb)) MB"
+    // Alarm (Ton + Mitteilung), wenn die Aufnahme ausfällt; Entwarnung, wenn sie wieder läuft
+    if stalled == 10 || (stalled > 10 && stalled % 30 == 0) {
+        alarm("Achtung: Die Aufnahme nimmt gerade NICHT auf!", sound: "Basso"); alarmed = true
+    } else if alarmed && stalled == 0 {
+        alarm("Die Aufnahme läuft wieder.", sound: "Glass"); alarmed = false
+    }
     let sp = sysTrack.takePeak(), mp = micTrack.takePeak()
-    var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))"
-    if paused { line += "  (pausiert, wird neu gestartet ...)" }
+    var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))  Datei \(written) / \(String(format: "%.1f", mb)) MB"
+    if paused { line += "  PAUSIERT, Neustart ..." }
     else if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    var ws = winsize(); _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)
+    if ws.ws_col > 10 && line.count > Int(ws.ws_col) - 1 { line = String(line.prefix(Int(ws.ws_col) - 1)) }   // nie länger als das Fenster
     if t % 5 == 0 { log("[\(time)] Mac-Ton: Pegel \(String(format: "%.3f", sp)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", mp)), Puffer \(micTrack.count)") }
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
@@ -360,6 +395,7 @@ echo "Beenden: oben in der Menüleiste auf ${RED}● REC${RESET} klicken -> \"Au
 echo "Dieses Fenster kannst du minimieren."
 echo "Datei: $OUT"
 echo
+START_TS="$(date +%s)"
 LOG="$TMP/aufnahme.log"
 LOG_KEEP="$CACHE/letzte-aufnahme.log"
 "$BIN" "$TMP/mac.m4a" "$TMP/mikro.m4a" 2>"$LOG" &
@@ -404,6 +440,19 @@ else
   fail "Es wurde kein Ton aufgenommen. Prüfe die Berechtigungen für das Terminal (Bildschirm- und Systemaudioaufnahme, Mikrofon)."
 fi
 
+# Kontrolle: Wie lang ist die Datei wirklich, verglichen mit der Dauer der Aufnahme?
+fmt_dauer() { local s="$1"; if (( s >= 3600 )); then printf '%d Std %02d Min' $((s / 3600)) $((s % 3600 / 60)); elif (( s >= 60 )); then printf '%d Min %02d s' $((s / 60)) $((s % 60)); else printf '%d s' "$s"; fi; }
+ELAPSED=$(( $(date +%s) - START_TS ))
+FILE_SECS="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT" 2>/dev/null | cut -d. -f1)"
+FILE_SECS="${FILE_SECS:-0}"
+LENGTH_INFO="Länge der Datei: $(fmt_dauer "$FILE_SECS")  (Aufnahme lief $(fmt_dauer "$ELAPSED"))"
+echo "$LENGTH_INFO"
+MISSING=$(( ELAPSED - FILE_SECS ))
+if (( MISSING > 30 && MISSING * 20 > ELAPSED )); then
+  LOSS="ACHTUNG: In der Datei fehlen ca. $(fmt_dauer "$MISSING") (z. B. weil der Mac geschlafen hat oder die Aufnahme ausgefallen ist)."
+  echo "${RED}$LOSS${RESET}"
+  WARN="${WARN:+$WARN }$LOSS"
+fi
 cp "$LOG" "$LOG_KEEP" 2>/dev/null   # zur Fehlersuche: ~/Library/Caches/transkribieren/letzte-aufnahme.log
 echo "${GREEN}Gespeichert: $OUT${RESET}"
 
@@ -412,7 +461,7 @@ BUTTONS='{"OK"}'; DEFAULT_BTN="OK"
 if [[ -x "$HERE/__Transkribieren.command" ]]; then
   BUTTONS='{"OK", "Transkribieren"}'; DEFAULT_BTN="Transkribieren"
 fi
-ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" & return & return & \"$WARN\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
+ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" & return & \"$LENGTH_INFO\" & return & return & \"$WARN\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
 if [[ "$ANSWER" == *"Transkribieren"* ]]; then
   "$HERE/__Transkribieren.command" "$OUT"
   exit $?

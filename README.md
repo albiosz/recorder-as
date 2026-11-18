@@ -125,6 +125,11 @@ transcribe it right away.
   Mac's sound and your microphone. If a source stays empty, you will also get a
   warning at the end.
 - Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- **You can see that it really records:** the Terminal line and the menu bar menu
+  show how much audio is already written to the file and its size, and you get a
+  sound plus a notification if recording stops. When you finish, the dialog shows
+  the length of the file next to how long the recording ran, and warns if minutes
+  are missing.
 - **Closing the lid / sleep:** while the Mac sleeps nothing is recorded. When it wakes
   up, the recording resumes automatically in the same file (the stream is
   restarted within a few seconds). During the gap the menu bar shows "(pausiert)".
