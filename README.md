@@ -125,6 +125,11 @@ transcribe it right away.
   Mac's sound and your microphone. If a source stays empty, you will also get a
   warning at the end.
 - Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- **Closing the lid / sleep:** while the Mac sleeps nothing is recorded. When it wakes
+  up, the recording resumes automatically in the same file (the stream is
+  restarted within a few seconds). During the gap the menu bar shows "(pausiert)".
+  The Mac is kept from going to sleep by itself while recording; closing the lid
+  still puts it to sleep.
 - The **built-in microphone of the Mac is always used**, not a connected Bluetooth
   headset (headset microphones often deliver silence or switch the audio mode).
   You can still wear headphones to listen.

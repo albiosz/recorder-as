@@ -151,6 +151,18 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
   (skips the file picker) and otherwise starts its picker in
   `$AUFNAHMEN_ORDNER` → `~/Aufnahmen` → the script's folder.
+- **Sleep / lid closed:** when the Mac sleeps, the `SCStream` dies (the delegate gets
+  "Keine Displays oder Fenster für die Aufnahme gefunden") and **never resumes by
+  itself**; the old version then kept showing "recording" while writing nothing (a
+  real recording of 1 h 56 min contained only the first 70 s). Fix: `Recorder.restart()`
+  is called from `didStopWithError` and from a watchdog in the 1 s timer (no new audio
+  buffers for 4 s), retries every 3 s until `start()` works, and keeps the same
+  `Track` writers, so the same file continues. Timestamps use the host clock, which
+  does not count sleep time, so the file has no silent gap for the sleeping time.
+  `IOPMAssertion` (PreventUserIdleSystemSleep) stops idle sleep during a recording.
+  Test hook: `AUFNEHMEN_TEST_RESTART=1` kills the stream after 8 s to verify the
+  watchdog (tested: audio resumed after about 4 s). Sleep/wake events are written
+  to the log. A real lid-close test has not been done by an agent.
 - **Microphone choice:** the Swift program picks the built-in microphone explicitly
   (`microphoneCaptureDeviceID`), found via `AVCaptureDevice.DiscoverySession` and
   filtered by transport type `bltn` (0x626C746E). Do not rely on `.builtInMicrophone`

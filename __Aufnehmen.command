@@ -38,6 +38,7 @@ import Foundation
 import AVFoundation
 import ScreenCaptureKit
 import AppKit
+import IOKit.pwr_mgt
 
 // Nimmt Ton des Macs (System) und Mikrofon getrennt in zwei .m4a-Dateien auf.
 // Aufruf: aufnehmen <system.m4a> <mikro.m4a>
@@ -124,7 +125,41 @@ final class Track {
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     let sys: Track, mic: Track
     var stream: SCStream?
+    private let flag = NSLock()
+    private var restartingFlag = false
+    private var stoppingFlag = false
+    private var lastRestartEnd = Date.distantPast
     init(sys: Track, mic: Track) { self.sys = sys; self.mic = mic }
+
+    var isRestarting: Bool { flag.lock(); defer { flag.unlock() }; return restartingFlag }
+    private var isStopping: Bool { flag.lock(); defer { flag.unlock() }; return stoppingFlag }
+
+    // Der Stream stirbt, wenn der Mac schläft (z. B. Deckel zu: "Keine Displays ...").
+    // Dann starten wir ihn neu und versuchen es, bis er wieder läuft. Die Dateien
+    // (Writer) bleiben dieselben, die Aufnahme geht also in derselben Datei weiter.
+    func restart(_ reason: String) {
+        flag.lock()
+        if restartingFlag || stoppingFlag || Date().timeIntervalSince(lastRestartEnd) < 5 { flag.unlock(); return }
+        restartingFlag = true
+        flag.unlock()
+        log("Aufnahme-Stream wird neu gestartet (\(reason))")
+        Task {
+            try? await stream?.stopCapture()
+            stream = nil
+            while !isStopping {
+                do {
+                    try await start()
+                    log("Aufnahme-Stream läuft wieder")
+                    if isStopping { try? await stream?.stopCapture() }
+                    break
+                } catch {
+                    log("Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+            }
+            flag.lock(); restartingFlag = false; lastRestartEnd = Date(); flag.unlock()
+        }
+    }
 
     func start() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -158,6 +193,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stop() async {
+        flag.lock(); stoppingFlag = true; flag.unlock()
         try? await stream?.stopCapture()
         await sys.finish()
         await mic.finish()
@@ -170,7 +206,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         default: break
         }
     }
-    func stream(_ stream: SCStream, didStopWithError error: Error) { log("Aufnahme-Stream gestoppt: \(error.localizedDescription)") }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        log("Aufnahme-Stream gestoppt: \(error.localizedDescription)")
+        DispatchQueue.main.async { self.restart("Stream gestoppt") }
+    }
 }
 
 guard CommandLine.arguments.count >= 3 else { log("Aufruf: aufnehmen <system.m4a> <mikro.m4a>"); exit(2) }
@@ -248,15 +287,36 @@ func setStatusTitle(_ text: String) {
 }
 setStatusTitle("● REC 00:00:00")
 
+// Verhindert, dass der Mac während der Aufnahme von selbst einschläft (Deckel zu schläft trotzdem)
+var assertionID: IOPMAssertionID = 0
+IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                            "Meeting-Aufnahme läuft" as CFString, &assertionID)
+
+// Schlafen und Aufwachen im Protokoll festhalten (zur Fehlersuche)
+NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac geht schlafen") }
+NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac ist aufgewacht") }
+
+var lastTotal = 0, stalled = 0
+let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
+
 let timer = DispatchSource.makeTimerSource(queue: .main)
 timer.schedule(deadline: .now() + 1, repeating: 1)
 timer.setEventHandler {
     let t = Int(Date().timeIntervalSince(started))
     let time = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
-    setStatusTitle("● REC \(time)")
+    // Wächter: kommen keine Audiodaten mehr an (z. B. nach dem Aufwachen), Stream neu starten
+    let total = sysTrack.count + micTrack.count
+    stalled = (total == lastTotal) ? stalled + 1 : 0
+    lastTotal = total
+    if stalled >= 4 { recorder.restart("seit \(stalled) s keine Audiodaten") }
+    if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); try? await recorder.stream?.stopCapture() } }
+    let paused = stalled >= 3 || recorder.isRestarting
+    setStatusTitle(paused ? "● REC \(time) (pausiert)" : "● REC \(time)")
     let sp = sysTrack.takePeak(), mp = micTrack.takePeak()
     var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))"
-    if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    if paused { line += "  (pausiert, wird neu gestartet ...)" }
+    else if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
     if t % 5 == 0 { log("[\(time)] Mac-Ton: Pegel \(String(format: "%.3f", sp)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", mp)), Puffer \(micTrack.count)") }
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
