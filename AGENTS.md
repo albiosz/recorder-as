@@ -162,6 +162,11 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   of the final file (`ffprobe`) with the elapsed wall-clock time and shows the
   length in the done dialog; if more than 30 s and 5 % are missing it warns in red
   and keeps the window open.
+- **Level meter:** `bar()` is logarithmic (dB): -66 dB (empty) to -6 dB (full), 10 cells,
+  because the first linear version showed nothing for quiet speech. The display
+  updates 5 times per second with a slow decay (peak hold); the 1 s tasks (clock,
+  watchdog, log) run every 5th tick of the same 0.2 s timer. A quiet room already
+  shows 2-3 cells, speech 5-8.
 - **Sleep / lid closed:** when the Mac sleeps, the `SCStream` dies (the delegate gets
   "Keine Displays oder Fenster für die Aufnahme gefunden") and **never resumes by
   itself**; the old version then kept showing "recording" while writing nothing (a

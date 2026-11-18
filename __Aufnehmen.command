@@ -232,11 +232,14 @@ let micTrack = Track(url: URL(fileURLWithPath: CommandLine.arguments[2]))
 let recorder = Recorder(sys: sysTrack, mic: micTrack)
 let started = Date()
 
+// Pegelanzeige in dB (logarithmisch wie das Ohr): -66 dB (kaum hörbar) bis -6 dB (laut).
+// So zeigt auch leises Sprechen einen deutlichen Ausschlag.
 func bar(_ p: Float) -> String {
-    let level = min(8, Int((p * 3 * 8).rounded()))   // grob: 0.33 = voll
-    return "[" + String(repeating: "#", count: level) + String(repeating: ".", count: 8 - level) + "]"
+    let cells = 10
+    let db: Float = p > 0.00002 ? 20 * Float(log10(Double(p))) : -100
+    let level = max(0, min(cells, Int(((db + 66) / 60 * Float(cells)).rounded())))
+    return "[" + String(repeating: "#", count: level) + String(repeating: ".", count: cells - level) + "]"
 }
-
 var sources: [DispatchSourceSignal] = []
 for sig in [SIGINT, SIGTERM] {
     signal(sig, SIG_IGN)
@@ -314,31 +317,45 @@ NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNo
 var lastTotal = 0, stalled = 0
 let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
 
+// Ein Takt alle 0,2 s: Pegel-Anzeige flüssig aktualisieren. Jede 5. Runde (1 s): Uhr, Wächter, Protokoll.
+var tick = 0
+var secSys: Float = 0, secMic: Float = 0          // Spitzenwert der letzten Sekunde (fürs Protokoll)
+var showSys: Float = 0, showMic: Float = 0        // Anzeige mit langsamem Abklingen
+var clockText = "00:00:00", writtenText = "00:00:00", mbText = "0.0", pausedNow = false
+
 let timer = DispatchSource.makeTimerSource(queue: .main)
-timer.schedule(deadline: .now() + 1, repeating: 1)
+timer.schedule(deadline: .now() + 0.2, repeating: 0.2)
 timer.setEventHandler {
-    let t = Int(Date().timeIntervalSince(started))
-    let time = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
-    // Wächter: kommen keine Audiodaten mehr an (z. B. nach dem Aufwachen), Stream neu starten
-    let total = sysTrack.count + micTrack.count
-    stalled = (total == lastTotal) ? stalled + 1 : 0
-    lastTotal = total
-    if stalled >= 4 { recorder.restart("seit \(stalled) s keine Audiodaten") }
-    if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); try? await recorder.stream?.stopCapture() } }
-    let paused = stalled >= 3 || recorder.isRestarting
-    // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
-    let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
-    let written = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
-    let mb = Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576
-    setStatusTitle(paused ? "● REC \(time) (pausiert)" : "● REC \(time)")
-    infoItem.title = "In Datei geschrieben: \(written)  ·  \(String(format: "%.1f", mb)) MB"
+    tick += 1
     let sp = sysTrack.takePeak(), mp = micTrack.takePeak()
-    var line = "Aufnahme \(time)  Mac-Ton \(bar(sp))  Mikro \(bar(mp))  Datei \(written) / \(String(format: "%.1f", mb)) MB"
-    if paused { line += "  PAUSIERT, Neustart ..." }
-    else if t >= 5 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    secSys = max(secSys, sp); secMic = max(secMic, mp)
+    showSys = max(sp, showSys * 0.75); showMic = max(mp, showMic * 0.75)
+
+    if tick % 5 == 0 {
+        let t = Int(Date().timeIntervalSince(started))
+        clockText = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
+        // Wächter: kommen keine Audiodaten mehr an (z. B. nach dem Aufwachen), Stream neu starten
+        let total = sysTrack.count + micTrack.count
+        stalled = (total == lastTotal) ? stalled + 1 : 0
+        lastTotal = total
+        if stalled >= 4 { recorder.restart("seit \(stalled) s keine Audiodaten") }
+        if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); try? await recorder.stream?.stopCapture() } }
+        pausedNow = stalled >= 3 || recorder.isRestarting
+        // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
+        let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
+        writtenText = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
+        mbText = String(format: "%.1f", Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576)
+        setStatusTitle(pausedNow ? "● REC \(clockText) (pausiert)" : "● REC \(clockText)")
+        infoItem.title = "In Datei geschrieben: \(writtenText)  ·  \(mbText) MB"
+        if t % 5 == 0 { log("[\(clockText)] Mac-Ton: Pegel \(String(format: "%.3f", secSys)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", secMic)), Puffer \(micTrack.count)") }
+        secSys = 0; secMic = 0
+    }
+
+    var line = "Aufnahme \(clockText)  Mac-Ton \(bar(showSys))  Mikro \(bar(showMic))  Datei \(writtenText) / \(mbText) MB"
+    if pausedNow { line += "  PAUSIERT, Neustart ..." }
+    else if tick >= 25 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
     var ws = winsize(); _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)
     if ws.ws_col > 10 && line.count > Int(ws.ws_col) - 1 { line = String(line.prefix(Int(ws.ws_col) - 1)) }   // nie länger als das Fenster
-    if t % 5 == 0 { log("[\(time)] Mac-Ton: Pegel \(String(format: "%.3f", sp)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", mp)), Puffer \(micTrack.count)") }
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
 }

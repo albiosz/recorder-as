@@ -125,6 +125,8 @@ transcribe it right away.
   Mac's sound and your microphone. If a source stays empty, you will also get a
   warning at the end.
 - Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- **Level meters** for the Mac's sound and your microphone update five times per
+  second and are scaled like your ear (logarithmic), so even quiet speech is visible.
 - **You can see that it really records:** the Terminal line and the menu bar menu
   show how much audio is already written to the file and its size, and the menu bar shows
   "(pausiert)" if recording stops. There is deliberately no sound or notification. When you finish, the dialog shows
