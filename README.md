@@ -113,18 +113,21 @@ file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog offers to
 transcribe it right away.
 
 - No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
-  captured with Apple's ScreenCaptureKit.
+  captured directly with Core Audio, and the microphone with AVAudioEngine.
+- **It keeps recording when the screen turns off or the Mac is locked.** (Closing the
+  lid still puts the Mac to sleep, see below.)
 - **First run:** a small helper program is compiled (about half a minute). This
   needs the Xcode Command Line Tools (`xcode-select --install`; they are already
   there if you use Homebrew).
-- **Permissions:** macOS asks to allow **Terminal** to record "Screen & System
-  Audio" (needed for the Mac's sound, no video is recorded) and the
-  **Microphone**. Allow both. If you denied it earlier: System Settings →
-  Privacy & Security.
+- **Permissions:** macOS asks to allow **Terminal** to record **system audio**
+  (needed for the Mac's sound) and to use the **Microphone**. Allow both. If you
+  denied it earlier: System Settings → Privacy & Security → Screen & System Audio
+  Recording (section "System Audio Recording Only") and Microphone. Without the
+  system-audio permission the Mac's sound is silent; the final check warns you about it.
 - While recording, the Terminal shows the elapsed time and a level meter for the
   Mac's sound and your microphone. If a source stays empty, you will also get a
   warning at the end.
-- Requires macOS 15 or newer (microphone capture via ScreenCaptureKit).
+- Requires macOS 14.2 or newer.
 - **Level meters** for the Mac's sound and your microphone update five times per
   second and are scaled like your ear (logarithmic), so even quiet speech is visible.
 - **You can see that it really records:** the Terminal line and the menu bar menu

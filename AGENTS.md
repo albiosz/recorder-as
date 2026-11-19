@@ -119,12 +119,42 @@ Flow, top to bottom:
 
 ## How `__Aufnehmen.command` works
 
-Goal: one click to record both sides of a meeting **without BlackHole/Loopback**.
+Goal: one click to record both sides of a meeting **without BlackHole/Loopback**,
+and keep recording when the screen turns off or the Mac is locked.
 
-- The Mac's system audio and the microphone are captured with
-  **ScreenCaptureKit** (`SCStream` with `capturesAudio` and `captureMicrophone`;
-  the microphone output type needs macOS 15+). No video is used (the stream is
-  configured as 2x2 px, 1 fps, and screen frames are discarded).
+### Two capture engines (Swift protocol `Engine`)
+
+1. **Core Audio (`HALEngine`, preferred, display-independent).**
+   - Mac sound: a **Core Audio process tap** (`CATapDescription(stereoGlobalTapButExcludeProcesses: [])`,
+     macOS 14.2+) inside a private aggregate device whose main sub-device is the
+     current default output device; read through an `AudioDeviceIOProc`.
+   - Microphone: `AVAudioEngine` with the **built-in** microphone set via
+     `kAudioOutputUnitProperty_CurrentDevice` (see "Microphone choice").
+   - Written by `PCMTrack` with `AVAudioFile` (AAC m4a), one file per source.
+   - **Why this replaced ScreenCaptureKit as the main path:** ScreenCaptureKit
+     captures through a *display*. When the display turns off, `SCStream` stops
+     ("Keine Displays oder Fenster für die Aufnahme gefunden") and
+     `SCShareableContent` has no display ("Kein Bildschirm gefunden"), so
+     nothing is recorded until the screen is back. The user lost recording time
+     every time the screen went dark. Core Audio taps and `AVAudioEngine` do not
+     depend on any display.
+   - **Keep-alive silence:** the tap only produces callbacks while the output
+     device runs. Without sound playing it delivers *no data at all* (silence would
+     be missing from the file and a dead tap could not be told from a quiet
+     meeting). `HALEngine.startKeepAlive()` therefore plays inaudible silence
+     (`AVAudioPlayerNode` looping a zero buffer, mixer volume 0).
+   - **Gap filling:** `PCMTrack.write` compares the frames written with the wall
+     clock (`ProcessInfo.systemUptime`, which does not count sleep) and inserts
+     silence when a track was down, so the two tracks stay in sync after a partial
+     restart. Tolerance 0.3 s.
+2. **ScreenCaptureKit (`Recorder`, fallback).** Used only if the Core Audio engine
+   cannot start (the log says "Aufnahme-Weg: ScreenCaptureKit (Achtung: stoppt, wenn
+   der Bildschirm ausgeht)"), or forced with `AUFNEHMEN_ENGINE=sck`. `SCStream` with
+   `capturesAudio` + `captureMicrophone` (needs macOS 15+), tracks via `AVAssetWriter`
+   (`Track`). Needs "Screen & System Audio Recording" permission. Known weakness: see above.
+
+### Everything else
+
 - The bash file embeds the **Swift source** (`read -r -d '' SWIFT_SRC <<'SWIFT'`; the
   `read -d` form is used because bash 3.2 chokes on heredocs inside `$(...)`).
   On first run it is compiled with `swiftc` into
@@ -132,69 +162,75 @@ Goal: one click to record both sides of a meeting **without BlackHole/Loopback**
   gives a new hash and triggers a recompile automatically. Requires the Xcode
   Command Line Tools (always present when Homebrew is). This keeps the app a
   single, shareable file and avoids shipping an unsigned binary (Gatekeeper).
-- The Swift program writes **two separate files** (`mac.m4a`, `mikro.m4a`) via
-  `AVAssetWriter`, creating each writer lazily from the first buffer's format
-  (sample rate and channel count differ between the two sources). It prints a
-  status line with elapsed time and a rough level meter for both sources and warns
-  if no microphone audio arrives. It stops cleanly on SIGINT/SIGTERM.
-- Bash then mixes both files with `ffmpeg` (`amix`, mono, AAC) into
-  `~/Aufnahmen/Meeting_<date>_<time>.m4a` (or `$AUFNAHMEN_ORDNER`). If only one
-  source delivered audio it saves that one and warns in red. Stopping happens via a
-  **menu bar item** (`NSStatusItem`, red "● REC hh:mm:ss", menu entry "Aufnahme
-  beenden") created by the Swift program itself (accessory activation policy, no
-  Dock icon, no window), so there is no dialog window that stays on screen and the
-  Terminal window can be minimized. Ctrl+C in the Terminal also works: the bash
-  script traps INT, waits in a loop until the recorder has exited, then mixes. (A
-  blocking `display dialog` was used first and replaced because it cannot be
-  minimized.)
+- Two separate files (`mac.m4a`, `mikro.m4a`) are mixed afterwards by bash with
+  `ffmpeg` (`amix`, mono, AAC) into `~/Aufnahmen/Meeting_<date>_<time>.m4a`
+  (or `$AUFNAHMEN_ORDNER`). If only one source delivered audio it saves that one
+  and warns in red. Stopping happens via a **menu bar item** (`NSStatusItem`, red
+  "● REC hh:mm:ss", menu entry "Aufnahme beenden") created by the Swift program
+  itself (accessory activation policy, no Dock icon, no window), so no dialog
+  stays on screen and the Terminal window can be minimized. Ctrl+C also works: the
+  bash script traps INT, waits in a loop until the recorder has exited, then mixes.
 - The finished-dialog offers **Transkribieren**, which calls
-  `__Transkribieren.command "<file>"`. That script accepts the file as `$1`
-  (skips the file picker) and otherwise starts its picker in
-  `$AUFNAHMEN_ORDNER` → `~/Aufnahmen` → the script's folder.
-- **Proof that it records:** the status line, the menu item and the final check show
-  what is really written, not the clock. The Swift `Track` counts the seconds of
-  audio that `AVAssetWriterInput.append` accepted (`writtenSeconds`) and counts
-  dropped buffers; the file size is read from disk (the m4a grows while recording).
-  Terminal line: `Datei hh:mm:ss / x.x MB`; menu bar menu: "In Datei geschrieben". There is
+  `__Transkribieren.command "<file>"` (it accepts the file as `$1`, skipping the
+  file picker; otherwise its picker starts in `$AUFNAHMEN_ORDNER` → `~/Aufnahmen`
+  → the script's folder).
+- **Proof that it records:** status line, menu item and final check show what is
+  really written, not the clock. `PCMTrack.writtenSeconds` counts the seconds
+  written to the file; the file size is read from disk. Terminal line:
+  `Datei hh:mm:ss / x.x MB`; menu bar menu: "In Datei geschrieben". There is
   deliberately **no sound and no notification** (the user does not want to be
-  disturbed in meetings; an alarm was built and removed on request). A stall is only
-  shown visually: "PAUSIERT" in the Terminal line and "(pausiert)" in the menu bar. After mixing, bash compares the length
-  of the final file (`ffprobe`) with the elapsed wall-clock time and shows the
-  length in the done dialog; if more than 30 s and 5 % are missing it warns in red
-  and keeps the window open.
-- **Level meter:** `bar()` is logarithmic (dB): -66 dB (empty) to -6 dB (full), 10 cells,
-  because the first linear version showed nothing for quiet speech. The display
+  disturbed in meetings; an alarm was built and removed on request). A stall is
+  only shown visually: "PAUSIERT" in the Terminal line and "(pausiert)" in the menu
+  bar. After mixing, bash compares the length of the final file (`ffprobe`) with
+  the elapsed wall-clock time and shows the length in the done dialog; if more than
+  30 s and 5 % are missing it warns in red and keeps the window open. It also runs
+  `volumedetect` on both tracks and warns if one is completely silent (a missing
+  system-audio permission makes the tap deliver silence instead of an error).
+- **Level meter:** `bar()` is logarithmic (dB): -66 dB (empty) to -6 dB (full), 10
+  cells, because the first linear version showed nothing for quiet speech. The display
   updates 5 times per second with a slow decay (peak hold); the 1 s tasks (clock,
   watchdog, log) run every 5th tick of the same 0.2 s timer. A quiet room already
   shows 2-3 cells, speech 5-8.
-- **Sleep / lid closed:** when the Mac sleeps, the `SCStream` dies (the delegate gets
-  "Keine Displays oder Fenster für die Aufnahme gefunden") and **never resumes by
-  itself**; the old version then kept showing "recording" while writing nothing (a
-  real recording of 1 h 56 min contained only the first 70 s). Fix: `Recorder.restart()`
-  is called from `didStopWithError` and from a watchdog in the 1 s timer (no new audio
-  buffers for 4 s), retries every 3 s until `start()` works, and keeps the same
-  `Track` writers, so the same file continues. Timestamps use the host clock, which
-  does not count sleep time, so the file has no silent gap for the sleeping time.
-  `IOPMAssertion` (PreventUserIdleSystemSleep) stops idle sleep during a recording.
-  Test hook: `AUFNEHMEN_TEST_RESTART=1` kills the stream after 8 s to verify the
-  watchdog (tested: audio resumed after about 4 s). Sleep/wake events are written
-  to the log. A real lid-close test has not been done by an agent.
-- **Microphone choice:** the Swift program picks the built-in microphone explicitly
-  (`microphoneCaptureDeviceID`), found via `AVCaptureDevice.DiscoverySession` and
-  filtered by transport type `bltn` (0x626C746E). Do not rely on `.builtInMicrophone`
-  alone: a Bluetooth headset (Sony WF-1000XM5) showed up under that type too, and
-  its microphone delivered only silence. If no built-in mic exists (Mac mini), it
-  falls back to the default input. A diagnostic log is written to
-  `~/Library/Caches/transkribieren/letzte-aufnahme.log`, and the script keeps its
-  Terminal window open with a warning if only one source delivered audio.
+- **Watchdog and restarts:** the 1 s timer counts audio buffers **per track**. If a
+  track gets nothing for 4 s, `engine.restart(...)` restarts only that part (Mac
+  sound = tap + keep-alive; microphone = `AVAudioEngine`), keeping the same files;
+  retries every 3 s until it works. `AVAudioEngineConfigurationChange` restarts the
+  affected part only if its engine actually stopped (setting the input device
+  triggers harmless notifications right after start, which must not cause a loop).
+  Sleep: the Mac sleeps with the lid closed, nothing can be recorded, and after wake
+  the watchdog brings the engines back. The sleep time is **not** in the file (the
+  uptime clock does not count it). `IOPMAssertion` (PreventUserIdleSystemSleep)
+  stops idle sleep during a recording. Sleep/wake events are written to the log.
+  History: a recording of 1 h 56 min once contained only 70 s because the old
+  version never restarted the dead stream after lid-close.
+- **Test hooks:** `AUFNEHMEN_TEST_RESTART=1` stops the tap after 8 s (tested: only the
+  Mac sound restarts, the microphone keeps running, the gap is filled with silence,
+  the two files end up with the same length). `AUFNEHMEN_ENGINE=sck` forces the
+  fallback engine.
+- **Microphone choice:** always the built-in microphone, found via
+  `AVCaptureDevice.DiscoverySession` and filtered by transport type `bltn`
+  (0x626C746E), then translated to an `AudioDeviceID`. Do not rely on
+  `.builtInMicrophone` alone: a Bluetooth headset (Sony WF-1000XM5) showed up under
+  that type too, and its microphone delivered only silence. If no built-in mic
+  exists (Mac mini), it falls back to the default input. A diagnostic log is written
+  to `~/Library/Caches/transkribieren/letzte-aufnahme.log`, and the script keeps its
+  Terminal window open with a warning if only one source delivered audio or a track
+  was silent.
 - **Permissions (TCC):** the permission belongs to the app that launched the
-  process. For a double-click that is **Terminal**: it needs "Screen & System
-  Audio Recording" and "Microphone". When the process is started from another app
-  (for example an agent harness), that app is checked instead and the start
-  fails with "TCCs ... abgelehnt". An agent cannot grant these; ask the user.
+  process. For a double-click that is **Terminal**. Core Audio engine: "System
+  Audio Recording" (System Settings → Privacy & Security → Screen & System Audio
+  Recording → *System Audio Recording Only*) and "Microphone". Fallback engine:
+  "Screen & System Audio Recording". When the process is started from another app
+  (for example an agent harness), that app is checked instead. An agent cannot
+  grant these; ask the user.
+- **Not verified by an agent:** a real "screen off / locked" test (the user's own
+  recording was running at that time, so the display was not switched off). The
+  engine does not use any display API, and a stall + restart was tested by
+  simulation. First thing to confirm with the user: record, let the screen go dark
+  and/or lock the Mac, and check the final length and the warning.
 - Recording people requires their consent (user is in Austria/EU). There is no
-  start dialog anymore (removed on request so the app records on launch); the
-  Terminal window shows a red reminder to tell the participants. Keep that reminder.
+  start dialog (removed on request so the app records on launch); the Terminal
+  window shows a red reminder to tell the participants. Keep that reminder.
 
 ## How `__App-erstellen.command` works
 

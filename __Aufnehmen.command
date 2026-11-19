@@ -4,11 +4,13 @@
 # rote REC-Symbol in der Menüleiste. Ergebnis: eine .m4a in ~/Aufnahmen,
 # die du direkt mit __Transkribieren.command transkribieren kannst.
 #
-# Kein BlackHole nötig: Der Ton des Macs wird über ScreenCaptureKit abgegriffen.
+# Kein BlackHole nötig: Der Ton des Macs wird direkt über Core Audio abgegriffen,
+# das Mikrofon (immer das eingebaute) über AVAudioEngine. Das läuft auch weiter,
+# wenn der Bildschirm ausgeht oder der Mac gesperrt ist.
 # Dafür ist ein kleines Swift-Programm eingebettet, das beim ersten Start
 # kompiliert wird (braucht die Xcode Command Line Tools: xcode-select --install).
-# Beim ersten Mal fragt macOS nach "Bildschirm- und Systemaudioaufnahme" und
-# "Mikrofon" für das Terminal. Beides erlauben.
+# Beim ersten Mal fragt macOS nach "Systemaudio-Aufnahme" und "Mikrofon" für das
+# Terminal. Beides erlauben (Systemeinstellungen > Datenschutz & Sicherheit).
 # Wichtig: Sag den anderen Teilnehmenden, dass du aufnimmst.
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -39,6 +41,25 @@ import AVFoundation
 import ScreenCaptureKit
 import AppKit
 import IOKit.pwr_mgt
+import CoreAudio
+
+// Gemeinsame Schnittstelle der beiden Aufnahme-Wege (Spuren und Engine)
+protocol TrackLike: AnyObject {
+    func takePeak() -> Float
+    var received: Bool { get }
+    var count: Int { get }
+    var writtenSeconds: Double { get }
+    var droppedBuffers: Int { get }
+    var fileBytes: Int64 { get }
+    func finish() async
+}
+protocol Engine: AnyObject {
+    func start() async throws
+    func stop() async
+    func restart(_ reason: String, sysStalled: Bool, micStalled: Bool)
+    var isRestarting: Bool { get }
+    func debugKill() async      // nur zum Testen: Aufnahme absichtlich abwürgen
+}
 
 // Nimmt Ton des Macs (System) und Mikrofon getrennt in zwei .m4a-Dateien auf.
 // Aufruf: aufnehmen <system.m4a> <mikro.m4a>
@@ -46,7 +67,7 @@ import IOKit.pwr_mgt
 
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 
-final class Track {
+final class Track: TrackLike {
     let url: URL
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
@@ -136,7 +157,7 @@ final class Track {
     }
 }
 
-final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
+final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
     let sys: Track, mic: Track
     var stream: SCStream?
     private let flag = NSLock()
@@ -151,6 +172,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     // Der Stream stirbt, wenn der Mac schläft (z. B. Deckel zu: "Keine Displays ...").
     // Dann starten wir ihn neu und versuchen es, bis er wieder läuft. Die Dateien
     // (Writer) bleiben dieselben, die Aufnahme geht also in derselben Datei weiter.
+    func restart(_ reason: String, sysStalled: Bool, micStalled: Bool) { restart(reason) }
+
     func restart(_ reason: String) {
         flag.lock()
         if restartingFlag || stoppingFlag || Date().timeIntervalSince(lastRestartEnd) < 5 { flag.unlock(); return }
@@ -206,6 +229,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         stream = s
     }
 
+    func debugKill() async { try? await stream?.stopCapture() }
+
     func stop() async {
         flag.lock(); stoppingFlag = true; flag.unlock()
         try? await stream?.stopCapture()
@@ -226,10 +251,360 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Aufnahme-Weg 1 (bevorzugt): Core Audio. Unabhängig vom Bildschirm!
+//   Mac-Ton: "Process Tap" (macOS 14.2+), Mikrofon: AVAudioEngine.
+// Läuft weiter, wenn der Bildschirm ausgeht oder der Mac gesperrt ist.
+// ---------------------------------------------------------------------------
+final class PCMTrack: TrackLike {
+    let url: URL
+    private var file: AVAudioFile?
+    private var converter: AVAudioConverter?
+    private let lock = NSLock()
+    private let queue: DispatchQueue
+    private var peakValue: Float = 0
+    private var buffers = 0
+    private var written: Double = 0
+    private var startUptime: Double?
+    private var framesWritten: Int64 = 0
+    private var dropped = 0
+
+    init(url: URL, label: String) { self.url = url; queue = DispatchQueue(label: "schreiben-\(label)") }
+
+    func takePeak() -> Float { lock.lock(); defer { lock.unlock() }; let p = peakValue; peakValue = 0; return p }
+    var received: Bool { lock.lock(); defer { lock.unlock() }; return buffers > 0 }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return buffers }
+    var writtenSeconds: Double { lock.lock(); defer { lock.unlock() }; return written }
+    var droppedBuffers: Int { lock.lock(); defer { lock.unlock() }; return dropped }
+    var fileBytes: Int64 {
+        let n = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+        return n ?? 0
+    }
+
+    // buf muss eine eigene Kopie sein (wird asynchron geschrieben)
+    func append(_ buf: AVAudioPCMBuffer) {
+        guard buf.frameLength > 0 else { return }
+        var m: Float = 0
+        if let ch = buf.floatChannelData {
+            for c in 0..<Int(buf.format.channelCount) {
+                var i = 0
+                let n = Int(buf.frameLength)
+                while i < n { m = max(m, abs(ch[c][i])); i += 4 }
+            }
+        }
+        lock.lock(); buffers += 1; peakValue = max(peakValue, m); lock.unlock()
+        let t = ProcessInfo.processInfo.systemUptime
+        queue.async { self.write(buf, t) }
+    }
+
+    private func write(_ buf: AVAudioPCMBuffer, _ t: Double) {
+        do {
+            if file == nil {
+                let ch = max(1, Int(buf.format.channelCount))
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: buf.format.sampleRate,
+                    AVNumberOfChannelsKey: ch,
+                    AVEncoderBitRateKey: 64000 * ch,
+                ]
+                file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            }
+            guard let f = file else { return }
+            var out = buf
+            if !buf.format.isEqual(f.processingFormat) {   // z. B. andere Abtastrate nach einem Gerätewechsel
+                if converter == nil || !(converter!.inputFormat.isEqual(buf.format)) {
+                    converter = AVAudioConverter(from: buf.format, to: f.processingFormat)
+                }
+                let cap = AVAudioFrameCount(Double(buf.frameLength) * f.processingFormat.sampleRate / buf.format.sampleRate) + 64
+                guard let conv = converter, let o = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: cap) else { return }
+                var consumed = false
+                var err: NSError?
+                conv.convert(to: o, error: &err) { _, status in
+                    if consumed { status.pointee = .noDataNow; return nil }
+                    consumed = true; status.pointee = .haveData; return buf
+                }
+                out = o
+            }
+            // Lücken mit Stille füllen, damit beide Spuren zeitgleich bleiben (z. B. nach einem
+            // Neustart nur einer Spur). Die Schlafzeit des Macs zählt nicht (Uptime-Uhr).
+            let sr = f.processingFormat.sampleRate
+            if startUptime == nil { startUptime = t - Double(out.frameLength) / sr }
+            let expected = Int64((t - startUptime!) * sr)
+            let deficit = expected - (framesWritten + Int64(out.frameLength))
+            if deficit > Int64(0.3 * sr) {
+                var left = deficit
+                while left > 0 {
+                    let n = AVAudioFrameCount(min(left, Int64(sr)))
+                    if let z = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: n) {
+                        z.frameLength = n
+                        for c in 0..<Int(f.processingFormat.channelCount) { memset(z.floatChannelData![c], 0, Int(n) * MemoryLayout<Float>.size) }
+                        try f.write(from: z)
+                    }
+                    left -= Int64(n)
+                }
+                framesWritten += deficit
+                lock.lock(); written += Double(deficit) / sr; lock.unlock()
+                log("\(url.lastPathComponent): \(String(format: "%.1f", Double(deficit) / sr)) s Lücke mit Stille gefüllt")
+            }
+            try f.write(from: out)
+            framesWritten += Int64(out.frameLength)
+            lock.lock(); written += Double(out.frameLength) / out.format.sampleRate; lock.unlock()
+        } catch {
+            lock.lock(); dropped += 1; lock.unlock()
+            log("Schreibfehler (\(url.lastPathComponent)): \(error.localizedDescription)")
+        }
+    }
+
+    func finish() async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            queue.async { self.file = nil; cont.resume() }   // Datei wird beim Freigeben abgeschlossen
+        }
+    }
+}
+
+func copyBuffer(_ src: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let dst = AVAudioPCMBuffer(pcmFormat: src.format, frameCapacity: src.frameLength) else { return nil }
+    dst.frameLength = src.frameLength
+    let s = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: src.audioBufferList))
+    let d = UnsafeMutableAudioBufferListPointer(dst.mutableAudioBufferList)
+    for i in 0..<min(s.count, d.count) {
+        if let sp = s[i].mData, let dp = d[i].mData { memcpy(dp, sp, Int(min(s[i].mDataByteSize, d[i].mDataByteSize))) }
+    }
+    return dst
+}
+
+func audioProp<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ value: inout T, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> OSStatus {
+    var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    var size = UInt32(MemoryLayout<T>.size)
+    return AudioObjectGetPropertyData(obj, &addr, 0, nil, &size, &value)
+}
+
+final class HALEngine: Engine {
+    let sys: PCMTrack, mic: PCMTrack
+    private var tapID = AudioObjectID(kAudioObjectUnknown)
+    private var aggID = AudioObjectID(kAudioObjectUnknown)
+    private var procID: AudioDeviceIOProcID?
+    private var avEngine: AVAudioEngine?
+    private var keepEngine: AVAudioEngine?
+    private var keepObserver: NSObjectProtocol?
+    private var configObserver: NSObjectProtocol?
+    private let ioQueue = DispatchQueue(label: "core-audio-io")
+    private let flag = NSLock()
+    private var restartingFlag = false
+    private var stoppingFlag = false
+    private var lastRestartEnd = Date.distantPast
+
+    init(sys: PCMTrack, mic: PCMTrack) { self.sys = sys; self.mic = mic }
+
+    var isRestarting: Bool { flag.lock(); defer { flag.unlock() }; return restartingFlag }
+    private var isStopping: Bool { flag.lock(); defer { flag.unlock() }; return stoppingFlag }
+
+    func start() async throws {
+        try startKeepAlive()
+        do { try startTap() } catch { stopKeepAlive(); throw error }
+        do { try startMic() } catch { stopTap(); stopKeepAlive(); throw error }
+        flag.lock(); lastRestartEnd = Date(); flag.unlock()   // Meldungen direkt nach dem Start ignorieren
+    }
+
+    private func fail(_ text: String) -> NSError { NSError(domain: "rec", code: 2, userInfo: [NSLocalizedDescriptionKey: text]) }
+
+    // --- Mac-Ton über einen Process Tap -------------------------------------
+    private func startTap() throws {
+        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        desc.uuid = UUID()
+        desc.muteBehavior = .unmuted
+        desc.isPrivate = true
+        desc.name = "Meeting-Aufnahme"
+        var tap = AudioObjectID(kAudioObjectUnknown)
+        var err = AudioHardwareCreateProcessTap(desc, &tap)
+        guard err == noErr else { throw fail("Ton des Macs nicht abgreifbar (Fehler \(err))") }
+        tapID = tap
+
+        var asbd = AudioStreamBasicDescription()
+        err = audioProp(tap, kAudioTapPropertyFormat, &asbd)
+        guard err == noErr, let fmt = AVAudioFormat(streamDescription: &asbd) else { stopTap(); throw fail("Format des Mac-Tons unbekannt (Fehler \(err))") }
+
+        var outDev = AudioObjectID(kAudioObjectUnknown)
+        err = audioProp(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, &outDev)
+        var uidRef: Unmanaged<CFString>?
+        guard err == noErr, audioProp(outDev, kAudioDevicePropertyDeviceUID, &uidRef) == noErr, let outUID = uidRef?.takeRetainedValue() as String? else {
+            stopTap(); throw fail("Kein Ausgabegerät gefunden")
+        }
+        let dict: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "Meeting-Aufnahme-Tap",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceMainSubDeviceKey: outUID,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outUID]],
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapDriftCompensationKey: true, kAudioSubTapUIDKey: desc.uuid.uuidString]],
+        ]
+        var agg = AudioObjectID(kAudioObjectUnknown)
+        err = AudioHardwareCreateAggregateDevice(dict as CFDictionary, &agg)
+        guard err == noErr else { stopTap(); throw fail("Aufnahme-Gerät nicht erstellbar (Fehler \(err))") }
+        aggID = agg
+
+        var proc: AudioDeviceIOProcID?
+        err = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, ioQueue) { [weak self] _, inData, _, _, _ in
+            guard let self = self else { return }
+            let list = UnsafeMutablePointer(mutating: inData)
+            guard let view = AVAudioPCMBuffer(pcmFormat: fmt, bufferListNoCopy: list, deallocator: nil),
+                  let copy = copyBuffer(view) else { return }
+            self.sys.append(copy)
+        }
+        guard err == noErr, let p = proc else { stopTap(); throw fail("Aufnahme konnte nicht gestartet werden (Fehler \(err))") }
+        procID = p
+        err = AudioDeviceStart(agg, p)
+        guard err == noErr else { stopTap(); throw fail("Aufnahme-Gerät startet nicht (Fehler \(err))") }
+    }
+
+    private func stopTap() {
+        if aggID != kAudioObjectUnknown {
+            if let p = procID { AudioDeviceStop(aggID, p); AudioDeviceDestroyIOProcID(aggID, p) }
+            AudioHardwareDestroyAggregateDevice(aggID)
+        }
+        if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
+        procID = nil; aggID = AudioObjectID(kAudioObjectUnknown); tapID = AudioObjectID(kAudioObjectUnknown)
+    }
+
+    // --- Stiller Dauerton: hält das Ausgabegerät am Laufen -------------------
+    // Ohne laufendes Ausgabegerät liefert der Tap in Sprechpausen GAR keine Daten
+    // (die Stille würde in der Datei fehlen, und ein echter Ausfall wäre nicht von
+    // Stille zu unterscheiden). Wir spielen deshalb unhörbare Stille ab.
+    private func startKeepAlive() throws {
+        let e = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        e.attach(player)
+        guard let fmt = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2),
+              let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 48000) else { throw fail("Stiller Ton nicht erstellbar") }
+        buf.frameLength = 48000
+        for c in 0..<Int(fmt.channelCount) { memset(buf.floatChannelData![c], 0, 48000 * MemoryLayout<Float>.size) }
+        e.connect(player, to: e.mainMixerNode, format: fmt)
+        e.mainMixerNode.outputVolume = 0
+        try e.start()
+        player.scheduleBuffer(buf, at: nil, options: .loops)
+        player.play()
+        keepEngine = e
+        keepObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { [weak self] _ in
+            log("Ausgabegerät hat sich geändert")
+            self?.restartParts("Ausgabegerät geändert", sys: true, mic: false, force: true)
+        }
+    }
+
+    private func stopKeepAlive() {
+        if let o = keepObserver { NotificationCenter.default.removeObserver(o); keepObserver = nil }
+        keepEngine?.stop()
+        keepEngine = nil
+    }
+
+    // --- Mikrofon: immer das eingebaute, über AVAudioEngine ------------------
+    private func builtInMicDevice() -> AudioDeviceID? {
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .microphone, .external], mediaType: .audio, position: .unspecified)
+            .devices.first { $0.transportType == 0x626C746E }   // 'bltn' = eingebaut
+        guard let uid = found?.uniqueID else { return nil }
+        var cf = uid as CFString
+        var dev = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let st = withUnsafeMutablePointer(to: &cf) { AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, UInt32(MemoryLayout<CFString>.size), $0, &size, &dev) }
+        if st == noErr && dev != kAudioObjectUnknown { log("Aufnahme-Mikrofon: \(found?.localizedName ?? uid) (eingebaut)"); return dev }
+        return nil
+    }
+
+    private func startMic() throws {
+        let e = AVAudioEngine()
+        let input = e.inputNode
+        if let dev = builtInMicDevice(), let au = input.audioUnit {
+            var d = dev
+            let st = AudioUnitSetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &d, UInt32(MemoryLayout<AudioDeviceID>.size))
+            if st != noErr { log("Eingebautes Mikrofon lässt sich nicht wählen (Fehler \(st)), nehme das Standard-Mikrofon.") }
+        } else {
+            log("Kein eingebautes Mikrofon gefunden, nehme das Standard-Mikrofon.")
+        }
+        let fmt = input.outputFormat(forBus: 0)
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw fail("Kein Mikrofon verfügbar") }
+        input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buf, _ in
+            if let c = copyBuffer(buf) { self?.mic.append(c) }
+        }
+        try e.start()
+        avEngine = e
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { [weak self] _ in
+            // Nach einer Konfigurationsänderung steht die Engine oft still: dann nur das Mikrofon neu starten
+            guard let self = self, let eng = self.avEngine, !eng.isRunning else { return }
+            log("Mikrofon-Engine stand still nach Konfigurationsänderung")
+            self.restartParts("Mikrofon-Konfiguration geändert", sys: false, mic: true, force: true)
+        }
+    }
+
+    private func stopMic() {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        avEngine?.inputNode.removeTap(onBus: 0)
+        avEngine?.stop()
+        avEngine = nil
+    }
+
+    func restart(_ reason: String, sysStalled: Bool, micStalled: Bool) {
+        restartParts(reason, sys: sysStalled, mic: micStalled, force: false)
+    }
+
+    // Startet nur den ausgefallenen Teil neu (Mac-Ton und/oder Mikrofon); die Datei bleibt dieselbe.
+    func restartParts(_ reason: String, sys doSys: Bool, mic doMic: Bool, force: Bool) {
+        flag.lock()
+        if restartingFlag || stoppingFlag || (!force && Date().timeIntervalSince(lastRestartEnd) < 5) { flag.unlock(); return }
+        restartingFlag = true
+        flag.unlock()
+        let parts = (doSys ? "Mac-Ton " : "") + (doMic ? "Mikrofon" : "")
+        log("Neustart: \(parts) (\(reason))")
+        Task {
+            if doSys {
+                stopTap(); stopKeepAlive()
+                while !isStopping {
+                    do { try startKeepAlive(); try startTap(); log("Mac-Ton läuft wieder"); break }
+                    catch {
+                        stopTap(); stopKeepAlive()
+                        log("Mac-Ton-Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
+                }
+            }
+            if doMic {
+                stopMic()
+                while !isStopping {
+                    do { try startMic(); log("Mikrofon läuft wieder"); break }
+                    catch {
+                        stopMic()
+                        log("Mikrofon-Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
+                }
+            }
+            if isStopping { stopMic(); stopTap(); stopKeepAlive() }
+            flag.lock(); restartingFlag = false; lastRestartEnd = Date(); flag.unlock()
+        }
+    }
+
+    func stop() async {
+        flag.lock(); stoppingFlag = true; flag.unlock()
+        stopMic(); stopTap(); stopKeepAlive()
+        await sys.finish()
+        await mic.finish()
+    }
+
+    func debugKill() async {
+        if let p = procID { AudioDeviceStop(aggID, p) }   // Mac-Ton bleibt stehen, Mikrofon läuft weiter
+    }
+}
+
 guard CommandLine.arguments.count >= 3 else { log("Aufruf: aufnehmen <system.m4a> <mikro.m4a>"); exit(2) }
-let sysTrack = Track(url: URL(fileURLWithPath: CommandLine.arguments[1]))
-let micTrack = Track(url: URL(fileURLWithPath: CommandLine.arguments[2]))
-let recorder = Recorder(sys: sysTrack, mic: micTrack)
+let sysURL = URL(fileURLWithPath: CommandLine.arguments[1])
+let micURL = URL(fileURLWithPath: CommandLine.arguments[2])
+// Bevorzugt Core Audio (unabhängig vom Bildschirm); ScreenCaptureKit nur als Ersatz
+let halSys = PCMTrack(url: sysURL, label: "mac"), halMic = PCMTrack(url: micURL, label: "mikro")
+var sysTrack: TrackLike = halSys
+var micTrack: TrackLike = halMic
+var engine: Engine = HALEngine(sys: halSys, mic: halMic)
+var engineName = "Core Audio"
 let started = Date()
 
 // Pegelanzeige in dB (logarithmisch wie das Ohr): -66 dB (kaum hörbar) bis -6 dB (laut).
@@ -246,7 +621,7 @@ for sig in [SIGINT, SIGTERM] {
     let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
     src.setEventHandler {
         Task {
-            await recorder.stop()
+            await engine.stop()
             print("")
             exit(0)
         }
@@ -265,11 +640,27 @@ Task {
         log("Mikrofon-Berechtigung nach Anfrage: \(ok ? "erlaubt" : "VERWEIGERT")")
     }
     log("Standard-Mikrofon: \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "KEINS GEFUNDEN")")
-    do { try await recorder.start() }
-    catch {
-        log("Konnte die Aufnahme nicht starten: \(error.localizedDescription)")
-        log("Tipp: Systemeinstellungen > Datenschutz & Sicherheit > Bildschirm- und Systemaudioaufnahme / Mikrofon: Terminal erlauben.")
-        exit(1)
+    var started = false
+    if ProcessInfo.processInfo.environment["AUFNEHMEN_ENGINE"] != "sck" {
+        do { try await engine.start(); started = true; log("Aufnahme-Weg: Core Audio (läuft auch bei ausgeschaltetem Bildschirm)") }
+        catch {
+            log("Core-Audio-Aufnahme nicht möglich: \(error.localizedDescription)")
+            await engine.stop()
+        }
+    }
+    if !started {
+        log("Aufnahme-Weg: ScreenCaptureKit (Achtung: stoppt, wenn der Bildschirm ausgeht)")
+        engineName = "ScreenCaptureKit"
+        let s = Track(url: sysURL), m = Track(url: micURL)
+        sysTrack = s; micTrack = m
+        let rec = Recorder(sys: s, mic: m)
+        engine = rec
+        do { try await rec.start() }
+        catch {
+            log("Konnte die Aufnahme nicht starten: \(error.localizedDescription)")
+            log("Tipp: Systemeinstellungen > Datenschutz & Sicherheit: Terminal braucht \"Bildschirm- und Systemaudioaufnahme\" und \"Mikrofon\".")
+            exit(1)
+        }
     }
 }
 
@@ -277,7 +668,7 @@ Task {
 final class MenuHandler: NSObject {
     @objc func stopTapped() {
         Task {
-            await recorder.stop()
+            await engine.stop()
             print("")
             exit(0)
         }
@@ -314,7 +705,7 @@ IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFSt
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac geht schlafen") }
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac ist aufgewacht") }
 
-var lastTotal = 0, stalled = 0
+var lastSys = 0, lastMic = 0, stalledSys = 0, stalledMic = 0, stalled = 0
 let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
 
 // Ein Takt alle 0,2 s: Pegel-Anzeige flüssig aktualisieren. Jede 5. Runde (1 s): Uhr, Wächter, Protokoll.
@@ -335,12 +726,14 @@ timer.setEventHandler {
         let t = Int(Date().timeIntervalSince(started))
         clockText = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
         // Wächter: kommen keine Audiodaten mehr an (z. B. nach dem Aufwachen), Stream neu starten
-        let total = sysTrack.count + micTrack.count
-        stalled = (total == lastTotal) ? stalled + 1 : 0
-        lastTotal = total
-        if stalled >= 4 { recorder.restart("seit \(stalled) s keine Audiodaten") }
-        if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); try? await recorder.stream?.stopCapture() } }
-        pausedNow = stalled >= 3 || recorder.isRestarting
+        let sc = sysTrack.count, mc = micTrack.count
+        stalledSys = (sc == lastSys) ? stalledSys + 1 : 0
+        stalledMic = (mc == lastMic) ? stalledMic + 1 : 0
+        lastSys = sc; lastMic = mc
+        stalled = max(stalledSys, stalledMic)
+        if stalled >= 4 { engine.restart("seit \(stalled) s keine Audiodaten", sysStalled: stalledSys >= 4, micStalled: stalledMic >= 4) }
+        if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); await engine.debugKill() } }
+        pausedNow = stalled >= 3 || engine.isRestarting
         // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
         let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
         writtenText = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
@@ -428,6 +821,17 @@ HAVE_MAC=0; HAVE_MIC=0; WARN=""
 [[ -s "$TMP/mac.m4a" ]] && HAVE_MAC=1
 [[ -s "$TMP/mikro.m4a" ]] && HAVE_MIC=1
 
+# Ist eine Spur komplett stumm? (z. B. fehlende Berechtigung für die Systemaudio-Aufnahme)
+max_volume() { ffmpeg -hide_banner -i "$1" -af volumedetect -f null - 2>&1 | sed -n 's/.*max_volume: \(-*[0-9.]*\) dB.*/\1/p' | head -1; }
+SILENT=""
+for T in mac mikro; do
+  [[ -s "$TMP/$T.m4a" ]] || continue
+  MV="$(max_volume "$TMP/$T.m4a")"
+  if [[ -n "$MV" ]] && awk -v v="$MV" 'BEGIN{exit !(v <= -80)}'; then
+    [[ "$T" == mac ]] && SILENT="${SILENT}Der Mac-Ton war komplett stumm (lief nichts, oder fehlt die Berechtigung \"Systemaudio-Aufnahme\" für das Terminal?). " || SILENT="${SILENT}Das Mikrofon war komplett stumm. "
+  fi
+done
+
 if [[ $HAVE_MAC -eq 1 && $HAVE_MIC -eq 1 ]]; then
   ffmpeg -y -loglevel error -i "$TMP/mac.m4a" -i "$TMP/mikro.m4a" \
     -filter_complex "[0:a]aformat=channel_layouts=mono[a0];[1:a]aformat=channel_layouts=mono[a1];[a0][a1]amix=inputs=2:duration=longest:normalize=0[a]" \
@@ -455,6 +859,10 @@ if (( MISSING > 30 && MISSING * 20 > ELAPSED )); then
   LOSS="ACHTUNG: In der Datei fehlen ca. $(fmt_dauer "$MISSING") (z. B. weil der Mac geschlafen hat oder die Aufnahme ausgefallen ist)."
   echo "${RED}$LOSS${RESET}"
   WARN="${WARN:+$WARN }$LOSS"
+fi
+if [[ -n "$SILENT" ]]; then
+  echo "${RED}ACHTUNG: $SILENT${RESET}"
+  WARN="${WARN:+$WARN }ACHTUNG: $SILENT"
 fi
 cp "$LOG" "$LOG_KEEP" 2>/dev/null   # zur Fehlersuche: ~/Library/Caches/transkribieren/letzte-aufnahme.log
 echo "${GREEN}Gespeichert: $OUT${RESET}"
