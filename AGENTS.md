@@ -5,7 +5,7 @@ Read this first, then `README.md` (user-facing, English).
 
 ## What this project is
 
-**RecorderAS**: a tiny macOS tool to record meetings and to transcribe audio/video **locally** with
+**ASRecorder**: a tiny macOS tool to record meetings and to transcribe audio/video **locally** with
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The user double-clicks a
 `.command` file, picks a recording, and gets a `.txt` next to it. Nothing is
 uploaded. It is a personal tool that is also shared with a few other people, so
@@ -27,7 +27,7 @@ snippets for the GUI.
 | `__Install.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Models.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installed"/"DEFAULT" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
 | `__Record.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Recordings`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
-| `__Create-App.command` | Creates `~/Applications/RecorderAS.app` (a tiny AppleScript applet) that opens `__Record.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
+| `__Create-App.command` | Creates `~/Applications/ASRecorder.app` (a tiny AppleScript applet) that opens `__Record.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
@@ -259,7 +259,7 @@ and keep recording when the screen turns off or the Mac is locked.
 
 Spotlight/Siri cannot open `.command` files in Terminal directly (error: "Siri is
 not allowed to open documents in Terminal"). The script builds one applet
-with `osacompile`, `RecorderAS.app`, whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/__Record.command'"`.
+with `osacompile`, `ASRecorder.app`, whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/__Record.command'"`.
 **One window only:** if Terminal is not running yet, launching it creates an empty
 default window, and a plain `do script` would add a second one. The applet checks
 `is running` first and, on a fresh launch, runs the command `in window 1`. Do not
@@ -286,7 +286,7 @@ optional Silero VAD file.
 - After every change: `tests/run.sh` (see below), keep `README.md` in sync
   (English), commit, push. Commit messages end with the attribution line the
   harness asks for.
-- Everything is **English** (see above). Names: the app is `RecorderAS.app`, the
+- Everything is **English** (see above). Names: the app is `ASRecorder.app`, the
   scripts `__Record`, `__Transcribe`, `__Models`, `__Install`, `__Create-App`;
   recordings go to `~/Recordings` (`RECORDINGS_DIR`).
 - Transcription languages: Automatic (preselected, first entry of `langs`), English,

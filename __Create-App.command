@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# __Create-App.command – creates a small starter app, "RecorderAS", so that you can
+# __Create-App.command – creates a small starter app, "ASRecorder", so that you can
 # start a recording with Spotlight (Cmd+Space) or a keyboard shortcut.
 #
 # Why it is needed: Spotlight/Siri may not open .command files in Terminal directly
@@ -26,7 +26,7 @@ ESC="${TARGET//\\/\\\\}"; ESC="${ESC//\"/\\\"}"
 
 # If Terminal is not running yet, it opens an empty window of its own on launch.
 # Then we use that one instead of opening a second one.
-for NAME in RecorderAS; do
+for NAME in ASRecorder; do
   APP="$APP_DIR/$NAME.app"
   rm -rf "$APP"
   osacompile -o "$APP" \
@@ -56,8 +56,8 @@ for NAME in RecorderAS; do
 done
 
 echo
-echo "Done. Press Cmd+Space, type \"RecorderAS\", press Enter."
+echo "Done. Press Cmd+Space, type \"ASR\", press Enter."
 echo "On first start macOS asks whether the app may control Terminal: allow it."
 echo
-echo "Keyboard shortcut: Shortcuts app > new shortcut > action \"Open App\" > RecorderAS,"
+echo "Keyboard shortcut: Shortcuts app > new shortcut > action \"Open App\" > ASRecorder,"
 echo "then assign a keyboard shortcut in its details."

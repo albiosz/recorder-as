@@ -1,4 +1,4 @@
-# RecorderAS
+# ASRecorder
 
 Record your meetings and turn recordings into text. Pick an audio or video file, choose the language, done: you get a text file
 with the transcript. Everything runs **locally on your Mac** using
@@ -35,7 +35,7 @@ newer** (tested on Apple Silicon).
    `ggml-large-v3-turbo.bin` (about 1.6 GB, a good balance of speed and accuracy),
    click **Download**, then **Set as default**.
 5. **Make recording easy to start:** double-click **`__Create-App.command`**.
-   Now Cmd+Space → `RecorderAS` → Enter starts a recording.
+   Now Cmd+Space → `ASR` → Enter starts a recording.
 6. **Test it once:** start a recording, play a video and say something, click
    **● REC** in the menu bar → **Stop recording**, then **Transcribe**. Allow the
    permissions macOS asks for (system audio, microphone, controlling Terminal).
@@ -188,12 +188,12 @@ it to the Trash (**Delete**).
 Spotlight and Siri are not allowed to open `.command` files in Terminal
 (macOS says "Siri is not allowed to open documents in Terminal"). Run
 **`__Create-App.command`** once. It creates a small starter app,
-`~/Applications/RecorderAS.app`, that opens `__Record.command` in Terminal.
+`~/Applications/ASRecorder.app`, that opens `__Record.command` in Terminal.
 
-- Press **Cmd+Space**, type `RecorderAS`, press Enter.
+- Press **Cmd+Space**, type `ASR`, press Enter.
 - The first time, macOS asks whether the app may control Terminal. Allow it.
 - **Keyboard shortcut:** open the Shortcuts app, create a shortcut with the action
-  "Open App" → RecorderAS, and add a keyboard shortcut in its details.
+  "Open App" → ASRecorder, and add a keyboard shortcut in its details.
 - If you move the project folder, run `__Create-App.command` again (the app
   points to the script in the folder they were created from).
 
@@ -255,7 +255,7 @@ fallback capture method.
 
 ### Quick check (about 5 minutes, after any change to recording)
 
-1. Quit Terminal (Cmd+Q). Start **RecorderAS** with Cmd+Space.
+1. Quit Terminal (Cmd+Q). Start **ASRecorder** with Cmd+Space (type `ASR`).
    → Exactly **one** Terminal window; recording starts at once; the red reminder to
    tell participants is shown.
 2. Look at the menu bar and the Terminal line.
@@ -322,7 +322,7 @@ fallback capture method.
     → The list loads, the download finishes, `__Transcribe.command` preselects
     it. Set your old default back afterwards.
 20. Run `__Create-App.command`.
-    → Cmd+Space finds **RecorderAS**; your keyboard shortcut still
+    → Cmd+Space finds **ASRecorder**; your keyboard shortcut still
     starts the recording; with Terminal already open you get one new window.
 21. On a second or freshly set up Mac: `__Install.command`, copy the model,
     record and transcribe once.
