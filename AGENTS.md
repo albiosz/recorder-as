@@ -189,6 +189,9 @@ and keep recording when the screen turns off or the Mac is locked.
   (`on run argv`). The silent-Mac warning contains double quotes, which broke the
   finished dialog: it silently never appeared. The dialogs call `activate` so they
   come to the front even if the Terminal is minimized.
+- The finished-dialog has **Löschen**, **Behalten** and **Transkribieren**
+  (`display dialog` allows at most three buttons). Löschen moves the recording (and
+  a kept raw folder) to the **Trash** with `/usr/bin/trash`, never `rm`.
 - The finished-dialog offers **Transkribieren**, which calls
   `__Transkribieren.command "<file>"` (it accepts the file as `$1`, skipping the
   file picker; otherwise its picker starts in `$AUFNAHMEN_ORDNER` → `~/Aufnahmen`

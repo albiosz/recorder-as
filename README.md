@@ -109,8 +109,9 @@ recording **starts immediately**, there is no start dialog. Hold your meeting, t
 click the red **● REC** item in the menu bar and choose **Aufnahme beenden**
 (or press Ctrl+C in the Terminal). No window stays on your screen while you
 record, and you can minimize the Terminal window. Your microphone **and** the sound of your Mac are recorded into one
-file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog offers to
-transcribe it right away.
+file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog lets you
+transcribe it right away (**Transkribieren**), just keep it (**Behalten**) or move
+it to the Trash (**Löschen**).
 
 - No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
   and the microphone are captured directly with Core Audio.

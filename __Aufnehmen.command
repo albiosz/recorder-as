@@ -948,10 +948,10 @@ fi
 read -r -d '' DONE_DIALOG <<'APPLESCRIPT'
 on run argv
   set msg to "Aufnahme gespeichert:" & return & return & item 1 of argv & return & item 2 of argv & return & return & item 3 of argv
-  set btns to {"OK"}
-  set defaultBtn to "OK"
+  set btns to {"Löschen", "Behalten"}
+  set defaultBtn to "Behalten"
   if item 4 of argv is "1" then
-    set btns to {"OK", "Transkribieren"}
+    set btns to {"Löschen", "Behalten", "Transkribieren"}
     set defaultBtn to "Transkribieren"
   end if
   activate
@@ -960,6 +960,23 @@ end run
 APPLESCRIPT
 CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transkribieren.command" ]] && CAN_TRANSCRIBE=1
 ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}Der Fertig-Dialog konnte nicht angezeigt werden. Die Aufnahme ist gespeichert.${RESET}"
+if [[ "$ANSWER" == *"Löschen"* ]]; then
+  # In den Papierkorb statt endgültig löschen, falls man sich verklickt hat
+  to_trash() {
+    /usr/bin/trash "$1" 2>/dev/null || mv -n "$1" "$HOME/.Trash/" 2>/dev/null
+    [[ ! -e "$1" ]]
+  }
+  FAILED=0
+  to_trash "$OUT" || FAILED=1
+  if [[ -d "$WORK" ]]; then to_trash "$WORK" || FAILED=1; fi   # Rohdaten (nur nach einem Absturz noch da)
+  if (( FAILED )); then
+    echo "${RED}Die Aufnahme konnte nicht in den Papierkorb gelegt werden: $OUT${RESET}"
+    exit 1
+  fi
+  echo "Die Aufnahme liegt jetzt im Papierkorb."
+  close_window
+  exit 0
+fi
 if [[ "$ANSWER" == *"Transkribieren"* ]]; then
   "$HERE/__Transkribieren.command" "$OUT"
   exit $?
