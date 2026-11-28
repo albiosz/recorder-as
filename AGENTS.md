@@ -29,6 +29,7 @@ snippets for the GUI.
 | `__Record.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Recordings`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
 | `__Create-App.command` | Creates `~/Applications/ASRecorder.app` (a tiny AppleScript applet) that opens `__Record.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
+| `docs/guide/*.gif` | The picture guide in the README (steps 1-5), for non-technical users. Real windows and dialogs captured with demo data, plus captions and a pointer; installer and download output are simulated. There is no generator in the repo: when a dialog, text or file name changes, tell the user that the pictures are outdated. Never show real names, files or recordings in them. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
 The leading `__` in the file names is **intentional** (sorts them to the top of the

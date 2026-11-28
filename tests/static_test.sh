@@ -46,7 +46,7 @@ test_everything_in_the_repository_is_english() {
   found="$(cd "$REPO" && { git ls-files -co --exclude-standard | grep -v '^\.idea/'; } | while IFS= read -r f; do
     [[ -f "$f" && "$f" != tests/static_test.sh ]] || continue
     printf '%s\n' "$f" | LC_ALL=en_US.UTF-8 grep -E "(^|[^A-Za-z])($words)([^A-Za-z]|$)" | sed 's/^/file name: /'
-    LC_ALL=en_US.UTF-8 grep -nE "[äöüÄÖÜß]|(^|[^A-Za-z])($words)([^A-Za-z]|$)" "$f" | sed "s|^|$f:|"
+    LC_ALL=en_US.UTF-8 grep -InE "[äöüÄÖÜß]|(^|[^A-Za-z])($words)([^A-Za-z]|$)" "$f" | sed "s|^|$f:|"
   done)"
   assert_eq "$found" "" "German text left"
 }
@@ -54,4 +54,11 @@ test_recordings_transcripts_and_models_are_ignored_by_git() {
   local f; for f in a.m4a a.aac a.mp3 a.wav a.mp4 a.mov a.txt ggml-x.bin; do
     git -C "$REPO" check-ignore -q "$f" || fail "$f would end up in the repository"
   done
+}
+test_readme_shows_the_guide_pictures_in_setup_order() {
+  local shown expected f
+  shown="$(grep -oE '\]\(docs/guide/[^)]+\.gif\)' "$REPO/README.md" | sed 's/^](//; s/)$//')"
+  expected="$(printf 'docs/guide/%s.gif\n' 1-install 2-models 3-create-app 4-record 5-transcribe)"
+  assert_eq "$shown" "$expected" "pictures in README"
+  for f in $expected; do [[ -s "$REPO/$f" ]] || fail "$f is missing"; done
 }

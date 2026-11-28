@@ -20,30 +20,66 @@ see when something was said:
 
 ## Quick setup
 
-About 15 minutes, mostly waiting for downloads. You need a Mac with **macOS 15 or
-newer** (tested on Apple Silicon).
+Follow the steps in this order. About 15 minutes, mostly waiting for downloads.
+You need a Mac with **macOS 15 or newer** (tested on Apple Silicon). The moving
+pictures show where to click. They were made with demo data, so folder names and
+the language of some macOS buttons will look a bit different on your Mac.
+
+### Before you start
 
 1. **Install [Homebrew](https://brew.sh)**, if you don't have it yet. Open the
-   Terminal app, paste the command shown on brew.sh and follow its instructions
-   (it also installs Apple's command line tools, which the recorder needs).
+   Terminal app, paste the command shown on brew.sh, press Enter and follow its
+   instructions (it also installs Apple's command line tools, which the recorder
+   needs).
 2. **Get this folder.** On GitHub choose **Code → Download ZIP**, unzip it and put
    the folder somewhere it can stay, for example your home folder. (The repository
    is private: ask the owner for access, or to send you the ZIP.)
-3. **Install the tools:** double-click **`__Install.command`**. A red message
-   saying the model is missing is expected at this point.
-4. **Get a model:** double-click **`__Models.command`**, pick
-   `ggml-large-v3-turbo.bin` (about 1.6 GB, a good balance of speed and accuracy),
-   click **Download**, then **Set as default**.
-5. **Make recording easy to start:** double-click **`__Create-App.command`**.
-   Now Cmd+Space → `ASR` → Enter starts a recording.
-6. **Test it once:** start a recording, play a video and say something, click
-   **● REC** in the menu bar → **Stop recording**, then **Transcribe**. Allow the
-   permissions macOS asks for (system audio, microphone, controlling Terminal).
 
 **If macOS refuses to open a file** ("Apple could not verify ..."): click
 **Done**, open System Settings → Privacy & Security, scroll down and click
 **Open Anyway**. This happens once per file for downloaded copies. Only do this
 for a copy you got from someone you trust.
+
+### Step 1: Install the tools
+
+Double-click **`__Install.command`** and wait. A red message saying that the model
+is missing is normal at this point. When it is done, press Enter.
+
+![Step 1: install the tools](docs/guide/1-install.gif)
+
+### Step 2: Get a model
+
+The model is what turns speech into text. Double-click **`__Models.command`**,
+click `ggml-large-v3-turbo.bin` (a good balance of speed and accuracy), then
+**OK**, **Download** and **Set as default**.
+
+![Step 2: download a model](docs/guide/2-models.gif)
+
+### Step 3: Create the app
+
+Double-click **`__Create-App.command`** once. From now on, Cmd+Space → `ASR` →
+Enter starts a recording.
+
+![Step 3: create the app](docs/guide/3-create-app.gif)
+
+### Step 4: Record
+
+Press **Cmd+Space**, type `ASR`, press Enter. Recording starts immediately. To
+stop, click **● REC** in the menu bar at the top of the screen → **Stop
+recording**. Then click **Transcribe**, **Keep** or **Delete**.
+
+The first time, macOS asks for permissions (system audio, microphone, controlling
+Terminal): allow them. For a first try, play a video and say something.
+
+![Step 4: record a meeting](docs/guide/4-record.gif)
+
+### Step 5: Transcribe
+
+After a recording, **Transcribe** takes you straight to the settings. For any
+other audio or video file, double-click **`__Transcribe.command`**, choose the
+file and click **Start**. The text file is saved next to the recording.
+
+![Step 5: transcribe a file](docs/guide/5-transcribe.gif)
 
 Recordings are saved in `~/Recordings`. Always tell people before you record them.
 
