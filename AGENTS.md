@@ -298,9 +298,16 @@ optional Silero VAD file.
 **Run `tests/run.sh` before every commit. It must end with 0 failures.** About two
 minutes, no sound, no windows, no real user data.
 
-- Every bug fix and every new behavior gets a test, **written first and seen
-  failing** for the right reason, then made to pass. Never delete or weaken a test
-  to get green; if behavior changed on purpose, change the test and say so.
+- **Every new feature and every bug fix must be covered.**
+  1. If it can be tested automatically: write the test **first**, see it fail for
+     the right reason, then make it pass.
+  2. If it cannot (or only partly): add a step to the **"Manual test checklist"
+     in `README.md`**, saying what to do and what must happen. Then tell the user
+     which steps they should try.
+  3. Keep the checklist current in the same commit: change steps when behavior
+     changes, and remove a step once an automated test really covers it.
+- Never delete or weaken a test to get green; if behavior changed on purpose,
+  change the test and say so.
 - After any change to the capture code (the embedded Swift) also run
   `tests/run.sh --live`: real recordings with quiet test tones through the speakers
   or headphones, using the microphone. It skips itself while a recording runs. Ask
@@ -325,10 +332,8 @@ Do not add test-only switches to the scripts, and do not add test dependencies.
 `recorder_test.sh` cuts declarations out of the Swift source by name; if you rename
 `PCMTrack`, `copyBuffer`, `bar`, `log` or `TrackLike`, update it.
 
-**Not covered by any test** (ask the user to try these): the real look and clicking
-of dialogs and the menu bar item, switching headphones during a recording, screen
-off / locked, sleep and wake, macOS permission prompts, a real transcription with a
-real model, and the starter app with Terminal not running.
+**What no test covers** is listed in the "Manual test checklist" in `README.md`.
+That list is the single place for it; do not keep a second one here.
 
 ### Manual checks
 

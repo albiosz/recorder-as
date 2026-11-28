@@ -206,6 +206,92 @@ Run the regression tests before committing a change:
 tests/run.sh
 ```
 
-They take about two minutes and make no sound, open no windows and do not touch
-your recordings or models. `tests/run.sh --live` additionally records real audio
-(plays test tones, uses the microphone). Details are in `AGENTS.md`.
+They make no sound, open no windows and do not touch your recordings or models.
+`tests/run.sh --live` additionally records real audio (plays test tones, uses the
+microphone). Rules for new features and fixes are in `AGENTS.md`.
+
+## Manual test checklist
+
+The automated tests cannot click, listen, lock the screen or plug in headphones.
+Go through this list to check that everything still works, at least the part you
+changed. The dialogs are in German.
+
+**What the automated tests already cover** (no need to check by hand): the logic of
+all scripts with simulated dialogs, tools and downloads (mixing, warnings, raw files
+after a crash, dialog buttons, transcript format), building the starter apps, and
+writing audio in the recorder. With `--live` also: real recording of Mac sound and
+microphone, surviving a killed recorder, restarting a stalled capture, and the
+fallback capture method.
+
+### Quick check (about 5 minutes, after any change to recording)
+
+1. Quit Terminal (Cmd+Q). Start **Aufnehmen** with Cmd+Space.
+   → Exactly **one** Terminal window; recording starts at once; the red reminder to
+   tell participants is shown.
+2. Look at the menu bar and the Terminal line.
+   → **● REC** with a running time; both level bars (Mac-Ton, Mikro) move when a
+   video plays and when you speak; "Datei" time and size grow.
+3. Minimize the Terminal. Play a video, speak, then choose **Aufnahme beenden** in
+   the menu bar.
+   → A dialog appears in front with **Löschen / Behalten / Transkribieren** and the
+   length of the file. No warning.
+4. Listen to the file in `~/Aufnahmen`.
+   → Your voice and the video are both there, at normal pitch, without gaps. No
+   `Rohdaten_...` folder is left.
+5. At no point did the Mac make a sound or show a notification of its own.
+
+### With Bluetooth headphones (past bugs only showed here)
+
+6. Connect the headphones **before** starting and repeat steps 1–4.
+   → No crash; the video is not higher-pitched or choppy; your voice comes from the
+   Mac's built-in microphone (loud enough when you speak at the Mac).
+7. Start a recording **without** headphones, connect them after 20 s, disconnect
+   them 20 s later, keeping a video playing.
+   → Recording continues; the video is audible in all three parts (a gap of a few
+   seconds at each switch is fine).
+8. Record during a real or test call in Zoom, Teams or Slack with the headphones.
+   → Both sides of the call are in the file.
+
+### Screen, lock and sleep
+
+9. Record with a video playing, lock the Mac (Ctrl+Cmd+Q) for 2 minutes, unlock.
+   Do the same letting the screen turn off by itself.
+   → The whole time is in the file, with sound.
+10. Close the lid for 1 minute during a recording, open it.
+    → Recording resumes by itself; only the sleep time is missing.
+11. Make one long recording (30 minutes or more).
+    → The length in the dialog matches how long it ran.
+
+### Buttons and warnings
+
+12. After a recording click **Behalten** → file stays, Terminal window closes.
+13. After another one click **Löschen** → the file is in the Trash.
+14. After another one click **Transkribieren** → the settings window opens for
+    that file.
+15. Record without playing anything on the Mac → the dialog still appears and warns
+    that the Mac sound was silent; the Terminal window stays open.
+16. Stop one recording with Ctrl+C instead of the menu bar → saved as usual.
+
+### Transcription
+
+17. Double-click `__Transkribieren.command`.
+    → The file dialog opens in `~/Aufnahmen`. One settings window: German
+    preselected, default model preselected, all downloaded models listed,
+    timestamps ticked.
+18. Transcribe a short real recording, with a narrow Terminal window.
+    → One progress line that updates in place, with percentage and remaining time;
+    the text is correct and has timestamps; "Fertig!" appears, **Im Finder zeigen**
+    works, the window closes.
+
+### Models, installation and starter apps
+
+19. Run `__Modelle.command`, download a small model and set it as default.
+    → The list loads, the download finishes, `__Transkribieren.command` preselects
+    it. Set your old default back afterwards.
+20. Run `__App-erstellen.command`.
+    → Cmd+Space finds **Aufnehmen** and **Record**; your keyboard shortcut still
+    starts the recording; with Terminal already open you get one new window.
+21. On a second or freshly set up Mac: `__Installieren.command`, copy the model,
+    record and transcribe once.
+    → The permission prompts (system audio, microphone, controlling Terminal)
+    appear, and everything works after allowing them.
