@@ -24,15 +24,31 @@ mkdir -p "$APP_DIR"
 # Pfad für AppleScript-Text vorbereiten (Backslash und Anführungszeichen maskieren)
 ESC="${TARGET//\\/\\\\}"; ESC="${ESC//\"/\\\"}"
 
+# Läuft das Terminal noch nicht, öffnet es beim Start selbst ein leeres Fenster.
+# Dann benutzen wir dieses, statt ein zweites zu öffnen.
 for NAME in Aufnehmen Record; do
   APP="$APP_DIR/$NAME.app"
   rm -rf "$APP"
   osacompile -o "$APP" \
     -e 'on run' \
     -e "set cmd to \"exec \" & quoted form of \"$ESC\"" \
+    -e 'set wasRunning to application "Terminal" is running' \
     -e 'tell application "Terminal"' \
-    -e 'activate' \
+    -e 'if wasRunning then' \
     -e 'do script cmd' \
+    -e 'else' \
+    -e 'activate' \
+    -e 'repeat 30 times' \
+    -e 'if (count of windows) > 0 then exit repeat' \
+    -e 'delay 0.1' \
+    -e 'end repeat' \
+    -e 'if (count of windows) > 0 then' \
+    -e 'do script cmd in window 1' \
+    -e 'else' \
+    -e 'do script cmd' \
+    -e 'end if' \
+    -e 'end if' \
+    -e 'activate' \
     -e 'end tell' \
     -e 'end run' || { echo "App $NAME konnte nicht erstellt werden." >&2; exit 1; }
   mdimport "$APP" 2>/dev/null

@@ -263,6 +263,11 @@ Spotlight/Siri cannot open `.command` files in Terminal directly (error: "Siri i
 nicht erlaubt, Dokumente in Terminal zu öffnen"). The script builds two applets
 with `osacompile` (`Aufnehmen.app`, `Record.app`, so both names work in Spotlight)
 whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/__Aufnehmen.command'"`.
+**One window only:** if Terminal is not running yet, launching it creates an empty
+default window, and a plain `do script` would add a second one. The applet checks
+`is running` first and, on a fresh launch, runs the command `in window 1`. Do not
+put `activate` before `do script` again. After changing this, re-run the script to
+rebuild the apps.
 The path is baked in (so the apps break if the folder moves; re-run the script).
 The applet needs a one-time Automation permission to control Terminal. The recording
 permissions (Screen Recording, Microphone) stay with **Terminal**, because the
