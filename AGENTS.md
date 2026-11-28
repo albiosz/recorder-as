@@ -286,14 +286,51 @@ optional Silero VAD file.
 
 - Edit directly in `~/Code/transkribieren`. Older copies in `~/Aufnahmen` or
   `~/transkribieren` may be stale; do not treat them as the source of truth.
-- After every change: `bash -n <file>.command`, keep `README.md` in sync
+- After every change: `tests/run.sh` (see below), keep `README.md` in sync
   (English), commit, push. Commit messages end with the attribution line the
   harness asks for.
 - Keep new user-visible strings German, comments German, docs English.
 - Do not add dependencies beyond `ffmpeg` and `whisper-cpp` (both via Homebrew).
 - Never commit `*.bin`, recordings or transcripts.
 
-### How to test (there is no test suite)
+### Regression tests (required)
+
+**Run `tests/run.sh` before every commit. It must end with 0 failures.** About two
+minutes, no sound, no windows, no real user data.
+
+- Every bug fix and every new behavior gets a test, **written first and seen
+  failing** for the right reason, then made to pass. Never delete or weaken a test
+  to get green; if behavior changed on purpose, change the test and say so.
+- After any change to the capture code (the embedded Swift) also run
+  `tests/run.sh --live`: real recordings with quiet test tones through the speakers
+  or headphones, using the microphone. It skips itself while a recording runs. Ask
+  the user first if they may be in a meeting. Run it **with a Bluetooth headset
+  connected** when possible: the headset bugs do not show at a 48 kHz output.
+- `tests/run.sh -k <part of name>` runs a subset.
+
+| File | Covers |
+|---|---|
+| `static_test.sh` | bash 3.2 syntax; decisions that must not regress (no `AVAudioEngine`, no sounds, built-in mic, consent reminder, real tap sample rate, `.gitignore`) |
+| `transkribieren_test.sh` | transcription flow with a fake `whisper-cli` and answered dialogs |
+| `modelle_test.sh`, `installieren_test.sh` | model download and installer with fake `curl`/`brew` |
+| `app_test.sh` | builds the starter apps with the real `osacompile` (never launches them) |
+| `aufnehmen_test.sh` | bash flow of the recorder with a fake recorder binary: mixing, warnings, raw files, dialog buttons |
+| `recorder_test.sh` + `swift/harness.swift` | compiles the embedded Swift; runs the real `PCMTrack` and `bar()` on synthetic audio |
+| `live_test.sh` | real capture, `kill -9`, restart, fallback engine (`--live` only) |
+
+How isolation works (`tests/lib.sh`): every test gets its own `HOME`; scripts are
+**copied** into the sandbox and only the copy gets stubs prepended to its
+`export PATH=` line (and `/usr/bin/trash` replaced). Keep that line in new scripts.
+Do not add test-only switches to the scripts, and do not add test dependencies.
+`recorder_test.sh` cuts declarations out of the Swift source by name; if you rename
+`PCMTrack`, `copyBuffer`, `bar`, `log` or `TrackLike`, update it.
+
+**Not covered by any test** (ask the user to try these): the real look and clicking
+of dialogs and the menu bar item, switching headphones during a recording, screen
+off / locked, sleep and wake, macOS permission prompts, a real transcription with a
+real model, and the starter app with Terminal not running.
+
+### Manual checks
 
 Real recordings and models live on the user's machine, so test with scratch files
 and **never overwrite the user's `.txt` transcripts**.

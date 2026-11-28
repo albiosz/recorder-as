@@ -197,3 +197,15 @@ Different model paths can be set via environment variables:
 | `whisper.cpp fehlt` (whisper.cpp missing) | `brew install whisper-cpp` |
 | `Modell nicht gefunden` (model not found) | Step 3 above: put the model at `~/whisper/ggml-large-v3.bin` |
 | Terminal window does not close | On first run macOS asks whether Terminal may be controlled: allow it |
+
+## Development
+
+Run the regression tests before committing a change:
+
+```bash
+tests/run.sh
+```
+
+They take about two minutes and make no sound, open no windows and do not touch
+your recordings or models. `tests/run.sh --live` additionally records real audio
+(plays test tones, uses the microphone). Details are in `AGENTS.md`.

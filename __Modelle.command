@@ -48,7 +48,8 @@ describe() { # Kurzbeschreibung aus dem Modellnamen ableiten
   echo "$d$extra"
 }
 
-mkdir -p "\$MODEL_DIR"\nclear
+mkdir -p "$MODEL_DIR"
+clear
 echo "${BOLD}Whisper-Modelle${RESET}"
 echo "Frage Hugging Face nach der aktuellen Modell-Liste ..."
 
