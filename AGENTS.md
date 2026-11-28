@@ -128,21 +128,30 @@ and keep recording when the screen turns off or the Mac is locked.
    - Mac sound: a **Core Audio process tap** (`CATapDescription(stereoGlobalTapButExcludeProcesses: [])`,
      macOS 14.2+) inside a private aggregate device whose main sub-device is the
      current default output device; read through an `AudioDeviceIOProc`.
-   - Microphone: `AVAudioEngine` with the **built-in** microphone set via
-     `kAudioOutputUnitProperty_CurrentDevice` (see "Microphone choice").
-   - Written by `PCMTrack` with `AVAudioFile` (AAC m4a), one file per source.
+   - Microphone: an `AudioDeviceIOProc` **directly on the built-in microphone
+     device** (see "Microphone choice"). **Do not go back to `AVAudioEngine`:** with
+     a Bluetooth headset as default device (16 kHz) and the built-in mic selected
+     (48 kHz), `installTapOnBus` threw an Objective-C exception that Swift cannot
+     catch; the recorder died with SIGABRT and the recording was lost.
+   - Written by `PCMTrack` with `AVAudioFile` as **ADTS AAC (`.aac`)**, 48 kHz, one
+     file per source. ADTS stays readable after a crash or `kill -9`; an `.m4a`
+     without its final `moov` atom does not.
+   - **Sample rate of the tap:** the data arrives at the rate of the output device
+     (headsets: 44.1 or 16 kHz) although `kAudioTapPropertyFormat` may say 48 kHz.
+     Use the aggregate device's nominal rate. With the wrong rate a 1000 Hz tone
+     was recorded as 1088 Hz with periodic holes. `checkDevices()` restarts the Mac
+     sound when the default output device or its sample rate changes.
    - **Why this replaced ScreenCaptureKit as the main path:** ScreenCaptureKit
      captures through a *display*. When the display turns off, `SCStream` stops
      ("Keine Displays oder Fenster für die Aufnahme gefunden") and
      `SCShareableContent` has no display ("Kein Bildschirm gefunden"), so
      nothing is recorded until the screen is back. The user lost recording time
-     every time the screen went dark. Core Audio taps and `AVAudioEngine` do not
-     depend on any display.
+     every time the screen went dark. Core Audio does not depend on any display.
    - **Keep-alive silence:** the tap only produces callbacks while the output
      device runs. Without sound playing it delivers *no data at all* (silence would
      be missing from the file and a dead tap could not be told from a quiet
      meeting). `HALEngine.startKeepAlive()` therefore plays inaudible silence
-     (`AVAudioPlayerNode` looping a zero buffer, mixer volume 0).
+     (an `AudioDeviceIOProc` on the default output device that writes zeros).
    - **Gap filling:** `PCMTrack.write` compares the frames written with the wall
      clock (`ProcessInfo.systemUptime`, which does not count sleep) and inserts
      silence when a track was down, so the two tracks stay in sync after a partial
@@ -151,7 +160,7 @@ and keep recording when the screen turns off or the Mac is locked.
    cannot start (the log says "Aufnahme-Weg: ScreenCaptureKit (Achtung: stoppt, wenn
    der Bildschirm ausgeht)"), or forced with `AUFNEHMEN_ENGINE=sck`. `SCStream` with
    `capturesAudio` + `captureMicrophone` (needs macOS 15+), tracks via `AVAssetWriter`
-   (`Track`). Needs "Screen & System Audio Recording" permission. Known weakness: see above.
+   (`Track`, fragmented `.m4a`, because `AVAssetWriter` refuses the `.aac` extension). Needs "Screen & System Audio Recording" permission. Known weakness: see above.
 
 ### Everything else
 
@@ -162,7 +171,13 @@ and keep recording when the screen turns off or the Mac is locked.
   gives a new hash and triggers a recompile automatically. Requires the Xcode
   Command Line Tools (always present when Homebrew is). This keeps the app a
   single, shareable file and avoids shipping an unsigned binary (Gatekeeper).
-- Two separate files (`mac.m4a`, `mikro.m4a`) are mixed afterwards by bash with
+- **Never delete a recording on failure.** Raw tracks and log live in
+  `<output folder>/Rohdaten_<date>_<time>_XXXX/`. The folder is removed only after a
+  successful mix **and** a clean exit of the recorder (it logs "Aufnahme sauber
+  beendet"; without that line bash reports a crash and keeps the folder). All errors
+  after the start go through `fail_keep`, which names the folder. Do not move raw
+  data back to a temp directory: an earlier version deleted it in an `EXIT` trap.
+- Two separate files (`mac.aac`, `mikro.aac`) are mixed afterwards by bash with
   `ffmpeg` (`amix`, mono, AAC) into `~/Aufnahmen/Meeting_<date>_<time>.m4a`
   (or `$AUFNAHMEN_ORDNER`). If only one source delivered audio it saves that one
   and warns in red. Stopping happens via a **menu bar item** (`NSStatusItem`, red
@@ -193,10 +208,8 @@ and keep recording when the screen turns off or the Mac is locked.
   shows 2-3 cells, speech 5-8.
 - **Watchdog and restarts:** the 1 s timer counts audio buffers **per track**. If a
   track gets nothing for 4 s, `engine.restart(...)` restarts only that part (Mac
-  sound = tap + keep-alive; microphone = `AVAudioEngine`), keeping the same files;
-  retries every 3 s until it works. `AVAudioEngineConfigurationChange` restarts the
-  affected part only if its engine actually stopped (setting the input device
-  triggers harmless notifications right after start, which must not cause a loop).
+  sound = tap + keep-alive; microphone = its IOProc), keeping the same files;
+  retries every 3 s until it works.
   Sleep: the Mac sleeps with the lid closed, nothing can be recorded, and after wake
   the watchdog brings the engines back. The sleep time is **not** in the file (the
   uptime clock does not count it). `IOPMAssertion` (PreventUserIdleSystemSleep)
@@ -206,14 +219,18 @@ and keep recording when the screen turns off or the Mac is locked.
 - **Test hooks:** `AUFNEHMEN_TEST_RESTART=1` stops the tap after 8 s (tested: only the
   Mac sound restarts, the microphone keeps running, the gap is filled with silence,
   the two files end up with the same length). `AUFNEHMEN_ENGINE=sck` forces the
-  fallback engine.
+  fallback engine. After capture changes also test **with a Bluetooth headset
+  connected** (both bugs above only showed up then): record a 1000 Hz tone and check
+  its frequency, and `kill -9` the recorder to see that the files stay usable. For an
+  end-to-end run without dialogs, put a fake `osascript` first in `PATH` (after
+  Homebrew) and set `AUFNAHMEN_ORDNER` to a scratch folder.
 - **Microphone choice:** always the built-in microphone, found via
   `AVCaptureDevice.DiscoverySession` and filtered by transport type `bltn`
   (0x626C746E), then translated to an `AudioDeviceID`. Do not rely on
   `.builtInMicrophone` alone: a Bluetooth headset (Sony WF-1000XM5) showed up under
   that type too, and its microphone delivered only silence. If no built-in mic
   exists (Mac mini), it falls back to the default input. A diagnostic log is written
-  to `~/Library/Caches/transkribieren/letzte-aufnahme.log`, and the script keeps its
+  to `~/Library/Caches/transkribieren/letzte-aufnahme.log` (also after failures), and the script keeps its
   Terminal window open with a warning if only one source delivered audio or a track
   was silent.
 - **Permissions (TCC):** the permission belongs to the app that launched the
@@ -226,7 +243,8 @@ and keep recording when the screen turns off or the Mac is locked.
 - **Not verified by an agent:** a real "screen off / locked" test (the user's own
   recording was running at that time, so the display was not switched off). The
   engine does not use any display API, and a stall + restart was tested by
-  simulation. First thing to confirm with the user: record, let the screen go dark
+  simulation. Switching the output device or its sample rate **during** a recording
+  was not tested either. First thing to confirm with the user: record, let the screen go dark
   and/or lock the Mac, and check the final length and the warning.
 - Recording people requires their consent (user is in Austria/EU). There is no
   start dialog (removed on request so the app records on launch); the Terminal

@@ -113,7 +113,7 @@ file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog offers to
 transcribe it right away.
 
 - No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
-  captured directly with Core Audio, and the microphone with AVAudioEngine.
+  and the microphone are captured directly with Core Audio.
 - **It keeps recording when the screen turns off or the Mac is locked.** (Closing the
   lid still puts the Mac to sleep, see below.)
 - **First run:** a small helper program is compiled (about half a minute). This
@@ -145,6 +145,10 @@ transcribe it right away.
   You can still wear headphones to listen.
 - **Always tell the other participants that you are recording.** Recording a
   conversation without consent is not allowed in many countries.
+- **Nothing is thrown away on errors.** While recording, the raw tracks are kept in a
+  `Rohdaten_<date>_<time>_...` folder next to the recordings. It disappears once the
+  final file is saved. If something fails or the recorder crashes, the folder stays
+  and the message tells you where it is.
 - Use `AUFNAHMEN_ORDNER` to save somewhere other than `~/Aufnahmen`.
 
 ### Starting the recording quickly (Spotlight or keyboard shortcut)

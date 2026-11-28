@@ -1,6 +1,7 @@
 .DS_Store
 # Aufnahmen, Transkripte und Modelle gehören nicht ins Repo
 *.m4a
+*.aac
 *.mp3
 *.wav
 *.mp4
