@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# __Installieren.command – Doppelklick, installiert alles für __Transkribieren.command
-# (ffmpeg + whisper-cpp über Homebrew). Das Modell wird NICHT geladen,
-# das kopierst du selbst von einem anderen Mac.
+# __Install.command – double-click, installs everything for __Transcribe.command
+# (ffmpeg + whisper-cpp via Homebrew). The model is NOT downloaded:
+# copy it from another Mac or use __Models.command.
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -18,7 +18,7 @@ clear
 echo "${BOLD}Installation for transcription${RESET}"
 echo
 
-# 1) Homebrew vorhanden?
+# 1) Is Homebrew there?
 if ! command -v brew >/dev/null 2>&1; then
   echo "${RED}Homebrew is not installed.${RESET}"
   echo "Install it first with this command (also shown on https://brew.sh):"
@@ -31,7 +31,7 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-# 2) Programme installieren (überspringt, was schon da ist)
+# 2) Install the tools (skips what is already there)
 echo "Installing ffmpeg and whisper-cpp ..."
 echo
 if ! brew install ffmpeg whisper-cpp; then
@@ -41,17 +41,17 @@ if ! brew install ffmpeg whisper-cpp; then
   exit 1
 fi
 
-# 3) Modellordner anlegen
+# 3) Create the model folder
 mkdir -p "$MODEL_DIR"
 
 echo
 echo "${GREEN}The tools are installed.${RESET}"
 echo
 
-# 4) Modell prüfen und deutlich darauf hinweisen
+# 4) Check for the model and point it out clearly
 if [[ -f "$MODEL" ]]; then
   echo "${GREEN}Model found: $MODEL${RESET}"
-  echo "All set. You can now use __Transkribieren.command."
+  echo "All set. You can now use __Transcribe.command."
 else
   echo "${RED}============================================================${RESET}"
   echo "${RED} IMPORTANT: The model is still missing!${RESET}"

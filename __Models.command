@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# __Modelle.command – Whisper-Modelle ansehen, installieren und als Standard setzen.
-# Doppelklick: zeigt alle Modelle von https://huggingface.co/ggerganov/whisper.cpp,
-# lädt das gewählte nach ~/whisper und merkt es sich als Standard für
-# __Transkribieren.command (Datei ~/whisper/default-model).
+# __Models.command – list Whisper models, install them and set the default.
+# Double-click: shows all models of https://huggingface.co/ggerganov/whisper.cpp,
+# downloads the chosen one to ~/whisper and remembers it as the default for
+# __Transcribe.command (file ~/whisper/default-model).
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 MY_TTY="$(tty)"
@@ -27,7 +27,7 @@ human() { # Bytes -> "1.5 GB"
   awk -v b="$1" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }'
 }
 
-describe() { # Kurzbeschreibung aus dem Modellnamen ableiten
+describe() { # short description derived from the model name
   local n="${1#ggml-}"; n="${n%.bin}"
   local base="$n" extra=""
   [[ "$base" == *-q5_* ]] && { extra="$extra, compressed (smaller, slightly less accurate)"; base="${base%-q5_*}"; }
@@ -53,7 +53,7 @@ clear
 echo "${BOLD}Whisper models${RESET}"
 echo "Asking Hugging Face for the current model list ..."
 
-# Liste holen: Name <TAB> Bytes <TAB> Datum (neueste zuerst)
+# Get the list: name <TAB> bytes <TAB> date (newest first)
 LIST="$(curl -fsS "$API" | osascript -l JavaScript -e '
 ObjC.import("Foundation");
 var d=$.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
@@ -63,11 +63,11 @@ a.filter(function(f){return /^ggml-.*\.bin$/.test(f.path)})
  .map(function(f){return f.path+"\t"+f.size+"\t"+f.lastCommit.date.slice(0,10)}).join("\n")' 2>/dev/null)"
 [[ -z "$LIST" ]] && fail "Could not load the model list (internet connection? is Hugging Face reachable?)."
 
-# aktueller Standard
+# current default
 CURRENT="ggml-large-v3.bin"
 [[ -s "$DEFAULT_FILE" ]] && CURRENT="$(head -n 1 "$DEFAULT_FILE" | tr -d '\r\n')"
 
-# Auswahl-Liste für das Mac-Fenster bauen
+# Build the list for the Mac window
 ITEMS=""
 while IFS=$'\t' read -r NAME SIZE DATE; do
   LABEL="$NAME  ·  $(human "$SIZE")  ·  $(describe "$NAME")  ·  $DATE"
@@ -83,7 +83,7 @@ NAME="${PICK%%  ·  *}"
 SIZE="$(awk -F'\t' -v n="$NAME" '$1==n{print $2}' <<< "$LIST")"
 TARGET="$MODEL_DIR/$NAME"
 
-# Herunterladen, falls nötig
+# Download if needed
 if [[ -f "$TARGET" ]]; then
   echo "$NAME is already installed."
 else
@@ -92,7 +92,7 @@ else
 
   echo
   echo "Downloading $NAME ($(human "$SIZE")) to $MODEL_DIR ..."
-  # .part-Datei: ein abgebrochener Download wird beim nächsten Mal fortgesetzt
+  # .part file: an interrupted download is resumed next time
   if ! curl -fL -C - --progress-bar -o "$TARGET.part" "$BASE_URL/$NAME"; then
     fail "Download failed. Start again and it will resume."
   fi
@@ -104,7 +104,7 @@ else
   echo "${GREEN}Downloaded: $TARGET${RESET}"
 fi
 
-# Als Standard setzen?
+# Set as default?
 if [[ "$NAME" == "$CURRENT" ]]; then
   MSG="$NAME is already the default."
 else

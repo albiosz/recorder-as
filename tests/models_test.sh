@@ -1,7 +1,7 @@
-# __Modelle.command mit nachgemachtem Internet (curl).
+# __Models.command with a fake internet (curl).
 prepare() {
-  install_script __Modelle.command
-  export STUB_PICK="ggml-small.bin  ·  1 MB  ·  Beschreibung  ·  2026-01-01"
+  install_script __Models.command
+  export STUB_PICK="ggml-small.bin  ·  1 MB  ·  Description  ·  2026-01-01"
   export STUB_SERVE_BYTES=1000
   stub curl <<'STUB'
 #!/bin/bash
@@ -15,12 +15,12 @@ else
 fi
 STUB
 }
-run_app() { mkdir -p "$SANDBOX/cwd"; ( cd "$SANDBOX/cwd" && /bin/bash "$APP/__Modelle.command" ) > "$SANDBOX/out" 2>&1; }
+run_app() { mkdir -p "$SANDBOX/cwd"; ( cd "$SANDBOX/cwd" && /bin/bash "$APP/__Models.command" ) > "$SANDBOX/out" 2>&1; }
 
 test_download_works_on_a_mac_without_model_folder() {
   prepare; run_app || fail "$(cat "$SANDBOX/out")"
   assert_file "$HOME/whisper/ggml-small.bin"
-  assert_eq "$(ls -A "$SANDBOX/cwd")" "" "Skript legt Müll im aktuellen Ordner an"
+  assert_eq "$(ls -A "$SANDBOX/cwd")" "" "script leaves junk in the current folder"
 }
 test_download_can_be_set_as_default() {
   prepare; mkdir -p "$HOME/whisper"; run_app || fail "$(cat "$SANDBOX/out")"
@@ -34,7 +34,7 @@ test_default_stays_when_declined() {
 }
 test_wrong_size_is_not_installed() {
   prepare; mkdir -p "$HOME/whisper"; export STUB_SERVE_BYTES=10
-  run_app && fail "sollte fehlschlagen"
+  run_app && fail "should fail"
   assert_no_file "$HOME/whisper/ggml-small.bin"; assert_file "$HOME/whisper/ggml-small.bin.part"
 }
 test_installed_model_is_not_downloaded_again() {
@@ -42,9 +42,9 @@ test_installed_model_is_not_downloaded_again() {
   assert_no_file "$CALLS/downloads"
 }
 test_model_descriptions() {
-  load_function __Modelle.command describe
+  load_function __Models.command describe
   assert_contains "$(describe ggml-large-v3-turbo.bin)" "best balance"
   assert_contains "$(describe ggml-small.en-q5_1.bin)" "English only"
   assert_contains "$(describe ggml-small.en-q5_1.bin)" "compressed"
-  assert_contains "$(describe ggml-brandneu.bin)" "new model"
+  assert_contains "$(describe ggml-brandnew.bin)" "new model"
 }

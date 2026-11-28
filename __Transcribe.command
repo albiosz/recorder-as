@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# __Transkribieren.command – Doppelklick, Datei auswählen, fertig.
-# Alles in einer Datei: kein zusätzliches Skript nötig.
-# Das Ergebnis heißt wie die Eingabedatei, nur mit .txt, und liegt daneben.
+# __Transcribe.command – double-click, choose a file, done.
+# Everything is in one file: no further script needed.
+# The result has the name of the input file, with .txt, and is saved next to it.
 #
-# Voraussetzungen (einmalig, siehe Fehlermeldungen unten):
+# Requirements (once, see the error messages below):
 #   brew install ffmpeg whisper-cpp
-#   Modell: ~/whisper/ggml-large-v3.bin
-# Nichts wird hochgeladen, alles läuft lokal auf dem Mac.
+#  model: ~/whisper/ggml-large-v3.bin
+# Nothing is uploaded, everything runs locally on the Mac.
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MY_TTY="$(tty)"
 
-# Modell: Umgebungsvariable > Datei ~/whisper/default-model (setzt __Modelle.command) > large-v3
+# Model: environment variable > file ~/whisper/default-model (set by __Models.command) > large-v3
 DEFAULT_FILE="$HOME/whisper/default-model"
 if [[ -n "${WHISPER_MODEL:-}" ]]; then
   MODEL="$WHISPER_MODEL"
@@ -23,14 +23,14 @@ else
 fi
 VAD_MODEL="${WHISPER_VAD_MODEL:-$HOME/whisper/ggml-silero-v5.1.2.bin}"
 
-# Hilfsfunktionen für die Fortschrittsanzeige
-fmt_time() {   # Sekunden -> "1 Std 05 Min" / "4 Min 12 s" / "35 s"
+# Helpers for the progress display
+fmt_time() {   # seconds -> "1 h 05 min" / "4 min 12 s" / "35 s"
   local s="$1"
   if (( s >= 3600 )); then printf '%d h %02d min' $((s / 3600)) $((s % 3600 / 60))
   elif (( s >= 60 )); then printf '%d min %02d s' $((s / 60)) $((s % 60))
   else printf '%d s' "$s"; fi
 }
-progress_bar() {   # Prozent -> [######....]
+progress_bar() {   # percent -> [######....]
   local p="$1" w=20 filled i out=""
   filled=$(( p * w / 100 ))
   for ((i = 0; i < w; i++)); do
@@ -40,9 +40,9 @@ progress_bar() {   # Prozent -> [######....]
 }
 
 # ---------------------------------------------------------------
-# Transkription: transkribiere <datei> <sprache: auto|de|en> <zeitmarken: 1|0>
+# Transcription: transcribe <file> <language: auto|en|de|pl> <timestamps: 1|0>
 # ---------------------------------------------------------------
-transkribiere() {
+transcribe() {
   local INPUT="$1" LANG_CODE="${2:-auto}" TIMES="${3:-1}"
 
   if [[ ! -f "$INPUT" ]]; then
@@ -55,7 +55,7 @@ transkribiere() {
     return 1
   fi
 
-  # Je nach Version heißt das Programm whisper-cli oder whisper-cpp
+  # Depending on the version the program is called whisper-cli or whisper-cpp
   local WHISPER
   if command -v whisper-cli >/dev/null 2>&1; then
     WHISPER=whisper-cli
@@ -73,14 +73,14 @@ transkribiere() {
     return 1
   fi
 
-  # Ausgabe: gleicher Ordner, gleicher Name, Endung .txt
+  # Output: same folder, same name, extension .txt
   local DIR NAME BASE OUT_PREFIX TMP_WAV
   DIR="$(cd "$(dirname "$INPUT")" && pwd)"
   NAME="$(basename "$INPUT")"
   BASE="${NAME%.*}"
   OUT_PREFIX="$DIR/$BASE"
 
-  TMP_WAV="$(mktemp -t transkript).wav"
+  TMP_WAV="$(mktemp -t transcript).wav"
 
   echo "1/2 Converting audio ..."
   if ! ffmpeg -y -loglevel error -i "$INPUT" -ar 16000 -ac 1 -c:a pcm_s16le "$TMP_WAV"; then
@@ -88,27 +88,27 @@ transkribiere() {
     return 1
   fi
 
-  # -mc 0: Whisper nutzt den vorherigen Text nicht als Kontext.
-  #        Das verhindert Endlos-Wiederholungen ("Ja, genau. Ja, genau. ...").
-  # -sns:  unterdrückt Geräusch-Tokens wie [Musik] oder (Applaus)
+  #-mc 0: Whisper does not use the previous text as context.
+  #       This prevents endless repetitions ("Yes, right. Yes, right. ...").
+  #-sns:  suppresses non-speech tokens such as [Music] or (Applause)
   local EXTRA_ARGS=(-mc 0 -sns)
 
-  # Optional: Sprach-Erkennung (VAD) überspringt Stille und Rauschen.
+  # Optional: voice activity detection (VAD) skips silence and noise.
   if [[ -f "$VAD_MODEL" ]]; then
     EXTRA_ARGS+=(--vad --vad-model "$VAD_MODEL")
     echo "(VAD is active)"
   fi
 
   echo "2/2 Transcribing (language: $LANG_CODE) ... this can take a while."
-  # Die .txt-Datei von Whisper hat nie Zeitmarken. Mit Zeitmarken schreiben wir
-  # deshalb WebVTT und machen daraus selbst die Textdatei.
+  # Whisper's .txt file never has timestamps. With timestamps we therefore write
+  # WebVTT and turn it into the text file ourselves.
   local FORMAT_ARGS=(-otxt)
   [[ "$TIMES" == 1 ]] && FORMAT_ARGS=(-ovtt)
-  # Fortschritt: Whisper meldet den Fortschritt (-pp) auf stderr. Wir zeigen daraus
-  # Balken, Prozent und eine Restzeit-Schätzung. Alle Meldungen landen im Log und
-  # werden nur bei einem Fehler angezeigt.
+  # Progress: Whisper reports progress (-pp) on stderr. We show a bar, percent and an
+  # estimate of the remaining time. All messages go to a log that is
+  # only shown if something fails.
   local LOG RC START="" FIRST_P=0 DUR=""
-  LOG="$(mktemp -t transkript-log)"
+  LOG="$(mktemp -t transcript-log)"
   DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP_WAV" 2>/dev/null | cut -d. -f1)"
   [[ -n "$DUR" ]] && echo "Length of the recording: $(fmt_time "$DUR")"
   "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" "${FORMAT_ARGS[@]}" -of "$OUT_PREFIX" -nt -pp "${EXTRA_ARGS[@]}" 2>&1 >/dev/null \
@@ -116,7 +116,7 @@ transkribiere() {
     | while IFS= read -r line; do
         if [[ "$line" =~ progress\ =\ +([0-9]+)% ]]; then
           local p="${BASH_REMATCH[1]}" now el eta msg cols
-          (( p > 100 )) && p=100   # mit VAD meldet Whisper manchmal mehr als 100%
+          (( p > 100 )) && p=100   # with VAD Whisper sometimes reports more than 100%
           now="$(date +%s)"
           [[ -z "$START" ]] && { START="$now"; FIRST_P="$p"; }
           el=$((now - START))
@@ -128,7 +128,7 @@ transkribiere() {
             msg="$msg  left: estimating ..."
           fi
           msg="$msg  (elapsed $(fmt_time "$el"))"
-          # Zeile nie länger als das Fenster, sonst bricht sie um und \r überschreibt sie nicht mehr
+          # Never longer than the window, otherwise it wraps and \r no longer overwrites it
           cols="$(stty size </dev/tty 2>/dev/null | cut -d" " -f2)"; [[ "$cols" -gt 10 ]] 2>/dev/null || cols=80
           printf "\r\033[K%s" "${msg:0:$((cols - 1))}"
         fi
@@ -156,11 +156,11 @@ transkribiere() {
   return $RC
 }
 
-# Startordner der Dateiauswahl: $AUFNAHMEN_ORDNER, sonst ~/Aufnahmen, sonst der Ordner dieser Datei
-START_DIR="${AUFNAHMEN_ORDNER:-$HOME/Aufnahmen}"
+# Start folder of the file dialog: $RECORDINGS_DIR, else ~/Recordings, else the folder of this file
+START_DIR="${RECORDINGS_DIR:-$HOME/Recordings}"
 [[ -d "$START_DIR" ]] || START_DIR="$HERE"
 
-# 1) Datei: als Argument übergeben (z. B. von __Aufnehmen.command) oder im Mac-Fenster auswählen
+# 1) File: passed as argument (e.g. by __Record.command) or chosen in the Mac dialog
 FILE="${1:-}"
 if [[ -z "$FILE" ]]; then
   FILE="$(osascript - "$START_DIR" <<'EOF' 2>/dev/null
@@ -172,7 +172,7 @@ EOF
 fi
 [[ -z "$FILE" ]] && exit 0
 
-# 2) Einstellungen in EINEM Fenster: Sprache und Modell (Standard ist vorausgewählt)
+# 2) Settings in ONE window: language and model (the default is preselected)
 DEFAULT_NAME="$(basename "$MODEL")"
 ARGS=("$DEFAULT_NAME")
 if [[ -n "${WHISPER_MODEL:-}" ]]; then
@@ -181,13 +181,13 @@ else
   for f in "$HOME/whisper"/ggml-*.bin; do
     [[ -f "$f" ]] || continue
     n="$(basename "$f")"
-    [[ "$n" == ggml-silero-* ]] && continue    # VAD-Modell, kein Sprachmodell
+    [[ "$n" == ggml-silero-* ]] && continue    # VAD model, not a speech model
     size="$(awk -v b="$(stat -f%z "$f")" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }')"
     label="$n  ·  $size"
     [[ "$n" == "$DEFAULT_NAME" ]] && label="$label  ·  default"
     ARGS+=("$n|$label")
   done
-  # Kein Modell installiert: Eintrag trotzdem zeigen, die Fehlermeldung kommt beim Start
+  # No model installed: show the entry anyway, the error comes at the start
   (( ${#ARGS[@]} < 2 )) && ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (not installed)")
 fi
 
@@ -233,13 +233,13 @@ function run(argv) {
   view.addSubview(cb);
 
   alert.accessoryView = view;
-  alert.window.level = 3; // Fenster bleibt im Vordergrund
+  alert.window.level = 3; // keep the window in front
   if (alert.runModal != $.NSAlertFirstButtonReturn) return "";
   return langs[langPop.indexOfSelectedItem] + "\t" + entries[modelPop.indexOfSelectedItem].name + "\t" + (cb.state == 1 ? 1 : 0);
 }
 EOF
 )"
-[[ -z "$RESULT" ]] && exit 0   # Abbrechen
+[[ -z "$RESULT" ]] && exit 0   # Cancel
 CHOICE="${RESULT%%$'\t'*}"
 REST="${RESULT#*$'\t'}"
 MODEL_NAME="${REST%%$'\t'*}"
@@ -253,7 +253,7 @@ case "$CHOICE" in
 esac
 [[ -z "${WHISPER_MODEL:-}" ]] && MODEL="$HOME/whisper/$MODEL_NAME"
 
-# 3) Transkribieren (Fortschritt siehst du in diesem Fenster)
+# 3) Transcribe (progress is shown in this window)
 clear
 echo "File:     $FILE"
 echo "Language: $CHOICE"
@@ -261,13 +261,13 @@ echo "Model:    $(basename "$MODEL")"
 [[ "$TIMES" == 1 ]] && echo "Timestamps: yes" || echo "Timestamps: no"
 echo
 
-if transkribiere "$FILE" "$LANG_CODE" "$TIMES"; then
+if transcribe "$FILE" "$LANG_CODE" "$TIMES"; then
   OUT="${FILE%.*}.txt"
   ANSWER="$(osascript -e 'on run argv' -e 'activate' -e 'display dialog "Done!" & return & return & item 1 of argv buttons {"OK", "Show in Finder"} default button "OK"' -e 'end run' "$(basename "$OUT")" 2>/dev/null)"
   if [[ "$ANSWER" == *"Show in Finder"* ]]; then
     open -R "$OUT"
   fi
-  # Terminal-Fenster schließen (nur dieses eine, erkannt am tty)
+  # Close the Terminal window (only this one, identified by its tty)
   nohup osascript -e "tell application \"Terminal\" to close (every window whose tty of selected tab is \"$MY_TTY\")" >/dev/null 2>&1 &
   disown
   exit 0

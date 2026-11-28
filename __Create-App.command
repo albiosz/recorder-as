@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# __App-erstellen.command – legt kleine Starter-Apps an ("Aufnehmen" und "Record"),
-# damit du die Aufnahme per Spotlight (Cmd+Leertaste) oder Tastenkürzel starten kannst.
+# __Create-App.command – creates a small starter app, "RecorderAS", so that you can
+# start a recording with Spotlight (Cmd+Space) or a keyboard shortcut.
 #
-# Warum nötig: Spotlight/Siri dürfen .command-Dateien nicht direkt im Terminal öffnen
-# ("Siri ist nicht erlaubt, Dokumente in Terminal zu öffnen"). Eine App darf das,
-# nachdem du ihr einmal erlaubt hast, das Terminal zu steuern.
+# Why it is needed: Spotlight/Siri may not open .command files in Terminal directly
+# ("Siri is not allowed to open documents in Terminal"). An app may do that,
+# after you have allowed it once to control Terminal.
 #
-# Die Apps zeigen auf __Aufnehmen.command in DIESEM Ordner. Verschiebst du den
-# Ordner, diese Datei einfach noch einmal starten.
+# The app points to __Record.command in THIS folder. If you move the folder,
+# just start this file again.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TARGET="$HERE/__Aufnehmen.command"
-APP_DIR="${APP_ORDNER:-$HOME/Applications}"
+TARGET="$HERE/__Record.command"
+APP_DIR="${APPS_DIR:-$HOME/Applications}"
 
 if [[ ! -f "$TARGET" ]]; then
-  echo "__Aufnehmen.command not found in $HERE" >&2
+  echo "__Record.command not found in $HERE" >&2
   read -r -p "Press Enter to quit ..."
   exit 1
 fi
 
 mkdir -p "$APP_DIR"
 
-# Pfad für AppleScript-Text vorbereiten (Backslash und Anführungszeichen maskieren)
+# Prepare the path for AppleScript text (escape backslashes and quotes)
 ESC="${TARGET//\\/\\\\}"; ESC="${ESC//\"/\\\"}"
 
-# Läuft das Terminal noch nicht, öffnet es beim Start selbst ein leeres Fenster.
-# Dann benutzen wir dieses, statt ein zweites zu öffnen.
-for NAME in Aufnehmen Record; do
+# If Terminal is not running yet, it opens an empty window of its own on launch.
+# Then we use that one instead of opening a second one.
+for NAME in RecorderAS; do
   APP="$APP_DIR/$NAME.app"
   rm -rf "$APP"
   osacompile -o "$APP" \
@@ -56,8 +56,8 @@ for NAME in Aufnehmen Record; do
 done
 
 echo
-echo "Done. Press Cmd+Space, type \"Record\" or \"Aufnehmen\", press Enter."
+echo "Done. Press Cmd+Space, type \"RecorderAS\", press Enter."
 echo "On first start macOS asks whether the app may control Terminal: allow it."
 echo
-echo "Keyboard shortcut: Shortcuts app > new shortcut > action \"Open App\" > Record,"
+echo "Keyboard shortcut: Shortcuts app > new shortcut > action \"Open App\" > RecorderAS,"
 echo "then assign a keyboard shortcut in its details."

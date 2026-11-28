@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# __Aufnehmen.command – Meeting aufnehmen: Mikrofon + Ton des Macs (Zoom, Teams, Slack ...).
-# Starten (Doppelklick, Spotlight ...): Die Aufnahme beginnt sofort. Beenden über das
-# rote REC-Symbol in der Menüleiste. Ergebnis: eine .m4a in ~/Aufnahmen,
-# die du direkt mit __Transkribieren.command transkribieren kannst.
+# __Record.command – record a meeting: microphone + the sound of the Mac (Zoom, Teams, Slack ...).
+# Start it (double-click, Spotlight ...): recording begins immediately. Stop it with the
+# red REC item in the menu bar. Result: one .m4a in ~/Recordings,
+# which you can transcribe directly with __Transcribe.command.
 #
-# Kein BlackHole nötig: Der Ton des Macs wird direkt über Core Audio abgegriffen,
-# das Mikrofon (immer das eingebaute) ebenfalls direkt über Core Audio. Das läuft auch weiter,
-# wenn der Bildschirm ausgeht oder der Mac gesperrt ist.
-# Dafür ist ein kleines Swift-Programm eingebettet, das beim ersten Start
-# kompiliert wird (braucht die Xcode Command Line Tools: xcode-select --install).
-# Beim ersten Mal fragt macOS nach "Systemaudio-Aufnahme" und "Mikrofon" für das
-# Terminal. Beides erlauben (Systemeinstellungen > Datenschutz & Sicherheit).
-# Wichtig: Sag den anderen Teilnehmenden, dass du aufnimmst.
+# No BlackHole needed: the sound of the Mac is captured directly with Core Audio,
+# and so is the microphone (always the built-in one). It keeps running
+# when the screen turns off or the Mac is locked.
+# For this a small Swift program is embedded, which is compiled on first start
+# (needs the Xcode Command Line Tools: xcode-select --install).
+# The first time, macOS asks for "System Audio Recording" and "Microphone" for
+# Terminal. Allow both (System Settings > Privacy & Security).
+# Important: tell the other participants that you are recording.
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MY_TTY="$(tty)"
 
-OUT_DIR="${AUFNAHMEN_ORDNER:-$HOME/Aufnahmen}"
-CACHE="$HOME/Library/Caches/transkribieren"
+OUT_DIR="${RECORDINGS_DIR:-$HOME/Recordings}"
+CACHE="$HOME/Library/Caches/recorder-as"
 
 RED=$'\033[1;31m'; GREEN=$'\033[1;32m'; BOLD=$'\033[1m'; RESET=$'\033[0m'
 
@@ -33,7 +33,7 @@ fail() {
 }
 
 # ---------------------------------------------------------------
-# Eingebettetes Swift-Programm (nimmt Mac-Ton und Mikrofon getrennt auf)
+# Embedded Swift program (records Mac audio and microphone separately)
 # ---------------------------------------------------------------
 read -r -d '' SWIFT_SRC <<'SWIFT'
 import Foundation
@@ -43,7 +43,7 @@ import AppKit
 import IOKit.pwr_mgt
 import CoreAudio
 
-// Gemeinsame Schnittstelle der beiden Aufnahme-Wege (Spuren und Engine)
+// Common interface of the two capture methods (tracks and engine)
 protocol TrackLike: AnyObject {
     func takePeak() -> Float
     var received: Bool { get }
@@ -59,12 +59,12 @@ protocol Engine: AnyObject {
     func restart(_ reason: String, sysStalled: Bool, micStalled: Bool)
     var isRestarting: Bool { get }
     func checkDevices()
-    func debugKill() async      // nur zum Testen: Aufnahme absichtlich abwürgen
+    func debugKill() async      // for tests only: deliberately stall the capture
 }
 
-// Nimmt Ton des Macs (System) und Mikrofon getrennt in zwei Dateien auf.
-// Aufruf: aufnehmen <system.aac> <mikro.aac>  (Ersatzweg schreibt .m4a daneben)
-// Beenden: SIGINT oder SIGTERM (die Dateien werden sauber abgeschlossen).
+// Records the Mac (system) sound and the microphone into two separate files.
+// Usage: recorder <system.aac> <mic.aac>  (the fallback writes .m4a next to them)
+// Stop: SIGINT or SIGTERM (the files are finished cleanly).
 
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 
@@ -129,7 +129,7 @@ final class Track: TrackLike {
                 AVEncoderBitRateKey: 64000 * ch,
             ]
             guard let w = try? AVAssetWriter(outputURL: url, fileType: .m4a) else { log("Cannot create \(url.path)"); return }
-            w.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)   // auch bei Absturz lesbar
+            w.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)   // readable even after a crash
             let inp = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
             inp.expectsMediaDataInRealTime = true
             w.add(inp)
@@ -144,7 +144,7 @@ final class Track: TrackLike {
         }
     }
 
-    // Sekunden Ton, die wirklich in die Datei geschrieben wurden (nicht Uhrzeit!)
+    // seconds of audio really written to the file (not wall-clock time!)
     var writtenSeconds: Double { lock.lock(); defer { lock.unlock() }; return written }
     var droppedBuffers: Int { lock.lock(); defer { lock.unlock() }; return dropped }
     var fileBytes: Int64 {
@@ -171,9 +171,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
     var isRestarting: Bool { flag.lock(); defer { flag.unlock() }; return restartingFlag }
     private var isStopping: Bool { flag.lock(); defer { flag.unlock() }; return stoppingFlag }
 
-    // Der Stream stirbt, wenn der Mac schläft (z. B. Deckel zu: "Keine Displays ...").
-    // Dann starten wir ihn neu und versuchen es, bis er wieder läuft. Die Dateien
-    // (Writer) bleiben dieselben, die Aufnahme geht also in derselben Datei weiter.
+    // The stream dies when the Mac sleeps (e.g. lid closed: "no displays ...").
+    // Then we restart it and keep trying until it runs again. The files
+    // (writers) stay the same, so the recording continues in the same file.
     func restart(_ reason: String, sysStalled: Bool, micStalled: Bool) { restart(reason) }
     func checkDevices() {}
 
@@ -206,15 +206,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
         guard let display = content.displays.first else { throw NSError(domain: "rec", code: 1, userInfo: [NSLocalizedDescriptionKey: "No display found"]) }
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
         let cfg = SCStreamConfiguration()
-        cfg.width = 2; cfg.height = 2                      // wir brauchen kein Bild
+        cfg.width = 2; cfg.height = 2                      // we need no picture
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         cfg.capturesAudio = true
         cfg.sampleRate = 48000
         cfg.channelCount = 2
         cfg.excludesCurrentProcessAudio = true
         cfg.captureMicrophone = true
-        // Immer das eingebaute Mikrofon des Macs nehmen, nicht das (Bluetooth-)Headset
-        // (Transport-Typ 'bltn' = eingebaut; Bluetooth-Geräte melden sich sonst auch als "Mikrofon")
+        // Always use the built-in microphone of the Mac, not the (Bluetooth) headset
+        // (transport type 'bltn' = built-in; Bluetooth devices also report themselves as a microphone)
         let builtIn = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .microphone, .external], mediaType: .audio, position: .unspecified)
             .devices.first { $0.transportType == 0x626C746E }
         if let mic = builtIn {
@@ -255,9 +255,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
 }
 
 // ---------------------------------------------------------------------------
-// Aufnahme-Weg 1 (bevorzugt): Core Audio. Unabhängig vom Bildschirm!
-//   Mac-Ton: "Process Tap" (macOS 14.2+), Mikrofon: direkt per Core Audio.
-// Läuft weiter, wenn der Bildschirm ausgeht oder der Mac gesperrt ist.
+// Capture method 1 (preferred): Core Audio. Independent of the display!
+//  Mac audio: "process tap" (macOS 14.2+), microphone: directly via Core Audio.
+// Keeps running when the screen turns off or the Mac is locked.
 // ---------------------------------------------------------------------------
 final class PCMTrack: TrackLike {
     let url: URL
@@ -284,7 +284,7 @@ final class PCMTrack: TrackLike {
         return n ?? 0
     }
 
-    // buf muss eine eigene Kopie sein (wird asynchron geschrieben)
+    // buf must be an own copy (it is written asynchronously)
     func append(_ buf: AVAudioPCMBuffer) {
         guard buf.frameLength > 0 else { return }
         var m: Float = 0
@@ -304,7 +304,7 @@ final class PCMTrack: TrackLike {
         do {
             if file == nil {
                 let ch = max(1, Int(buf.format.channelCount))
-                // Die Endung .aac (ADTS) sorgt dafür, dass die Datei auch nach einem Absturz lesbar ist.
+                // The .aac extension (ADTS) keeps the file readable even after a crash.
                 let settings: [String: Any] = [
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVSampleRateKey: 48000.0,
@@ -315,7 +315,7 @@ final class PCMTrack: TrackLike {
             }
             guard let f = file else { return }
             var out = buf
-            if !buf.format.isEqual(f.processingFormat) {   // z. B. andere Abtastrate nach einem Gerätewechsel
+            if !buf.format.isEqual(f.processingFormat) {   // e.g. another sample rate after a device change
                 if converter == nil || !(converter!.inputFormat.isEqual(buf.format)) {
                     converter = AVAudioConverter(from: buf.format, to: f.processingFormat)
                 }
@@ -329,8 +329,8 @@ final class PCMTrack: TrackLike {
                 }
                 out = o
             }
-            // Lücken mit Stille füllen, damit beide Spuren zeitgleich bleiben (z. B. nach einem
-            // Neustart nur einer Spur). Die Schlafzeit des Macs zählt nicht (Uptime-Uhr).
+            // Fill gaps with silence so that both tracks stay in sync (e.g. after restarting
+            // only one of them). The time the Mac sleeps does not count (uptime clock).
             let sr = f.processingFormat.sampleRate
             if startUptime == nil { startUptime = t - Double(out.frameLength) / sr }
             let expected = Int64((t - startUptime!) * sr)
@@ -361,7 +361,7 @@ final class PCMTrack: TrackLike {
 
     func finish() async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            queue.async { self.file = nil; cont.resume() }   // Datei wird beim Freigeben abgeschlossen
+            queue.async { self.file = nil; cont.resume() }   // the file is finished when it is released
         }
     }
 }
@@ -410,12 +410,12 @@ final class HALEngine: Engine {
         try startKeepAlive()
         do { try startTap() } catch { stopKeepAlive(); throw error }
         do { try startMic() } catch { stopTap(); stopKeepAlive(); throw error }
-        flag.lock(); lastRestartEnd = Date(); flag.unlock()   // Meldungen direkt nach dem Start ignorieren
+        flag.lock(); lastRestartEnd = Date(); flag.unlock()   // ignore notifications right after the start
     }
 
     private func fail(_ text: String) -> NSError { NSError(domain: "rec", code: 2, userInfo: [NSLocalizedDescriptionKey: text]) }
 
-    // --- Mac-Ton über einen Process Tap -------------------------------------
+    //--- Mac audio via a process tap ---------------------------------------
     private func startTap() throws {
         let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         desc.uuid = UUID()
@@ -452,8 +452,8 @@ final class HALEngine: Engine {
         guard err == noErr else { stopTap(); throw fail("Cannot create the capture device (error \(err))") }
         aggID = agg
 
-        // Die Daten kommen im Takt des Ausgabegeräts (Kopfhörer oft 44,1 oder 16 kHz),
-        // auch wenn der Tap selbst 48 kHz meldet. Falsche Rate = verzerrter, löchriger Ton.
+        // The data arrives at the rate of the output device (headphones often 44.1 or 16 kHz),
+        // even if the tap itself reports 48 kHz. Wrong rate = distorted, choppy sound.
         var rate = Float64(0)
         if audioProp(agg, kAudioDevicePropertyNominalSampleRate, &rate) == noErr && rate > 0 { asbd.mSampleRate = rate }
         guard let fmt = AVAudioFormat(streamDescription: &asbd) else { stopTap(); throw fail("Mac audio format cannot be used") }
@@ -463,7 +463,7 @@ final class HALEngine: Engine {
         var proc: AudioDeviceIOProcID?
         err = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, ioQueue) { [weak self] _, inData, _, _, _ in
             guard let self = self else { return }
-            // Hat das Ausgabegerät auch Eingänge, stehen diese vorne; der Tap ist der letzte.
+            // If the output device also has inputs, they come first; the tap is the last one.
             let all = UnsafeMutablePointer(mutating: inData)
             let buffers = UnsafeMutableAudioBufferListPointer(all)
             guard buffers.count > 0 else { return }
@@ -496,10 +496,10 @@ final class HALEngine: Engine {
         return dev
     }
 
-    // --- Stiller Dauerton: hält das Ausgabegerät am Laufen -------------------
-    // Ohne laufendes Ausgabegerät liefert der Tap in Sprechpausen GAR keine Daten
-    // (die Stille würde in der Datei fehlen, und ein echter Ausfall wäre nicht von
-    // Stille zu unterscheiden). Wir schreiben deshalb Nullen auf das Ausgabegerät.
+    //--- Silent keep-alive: keeps the output device running ----------------
+    // Without a running output device the tap delivers NO data at all during pauses
+    // (the silence would be missing in the file, and a real failure could not be told
+    // from silence). That is why we write zeros to the output device.
     private func startKeepAlive() throws {
         let dev = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
         guard dev != kAudioObjectUnknown else { throw fail("No output device found") }
@@ -520,12 +520,12 @@ final class HALEngine: Engine {
         keepProc = nil; keepDev = AudioObjectID(kAudioObjectUnknown)
     }
 
-    // --- Mikrofon: immer das eingebaute, direkt über Core Audio --------------
-    // (Bewusst nicht AVAudioEngine: mit Bluetooth-Kopfhörern als Standard-Gerät
-    //  passte dort das Format nicht, und das Programm ist abgestürzt.)
+    //--- Microphone: always the built-in one, directly via Core Audio ------
+    // (Deliberately not AVAudioEngine: with Bluetooth headphones as default device
+    // the format did not match there, and the program crashed.)
     private func builtInMicDevice() -> AudioDeviceID? {
         let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .microphone, .external], mediaType: .audio, position: .unspecified)
-            .devices.first { $0.transportType == 0x626C746E }   // 'bltn' = eingebaut
+            .devices.first { $0.transportType == 0x626C746E }   // 'bltn' = built-in
         guard let uid = found?.uniqueID else { return nil }
         var cf = uid as CFString
         var dev = AudioDeviceID(kAudioObjectUnknown)
@@ -570,8 +570,8 @@ final class HALEngine: Engine {
         return rate
     }
 
-    // Anderes Ausgabegerät (Kopfhörer rein/raus) oder andere Abtastrate (Kopfhörer
-    // wechselt in den Telefonie-Modus)? Dann Mac-Ton neu aufsetzen.
+    // Another output device (headphones in/out) or another sample rate (headset
+    // switches to call mode)? Then set up the Mac audio again.
     func checkDevices() {
         let out = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
         if keepDev != kAudioObjectUnknown && out != kAudioObjectUnknown && out != keepDev {
@@ -585,7 +585,7 @@ final class HALEngine: Engine {
         restartParts(reason, sys: sysStalled, mic: micStalled, force: false)
     }
 
-    // Startet nur den ausgefallenen Teil neu (Mac-Ton und/oder Mikrofon); die Datei bleibt dieselbe.
+    // Restarts only the failed part (Mac audio and/or microphone); the file stays the same.
     func restartParts(_ reason: String, sys doSys: Bool, mic doMic: Bool, force: Bool) {
         flag.lock()
         if restartingFlag || stoppingFlag || (!force && Date().timeIntervalSince(lastRestartEnd) < 5) { flag.unlock(); return }
@@ -629,14 +629,14 @@ final class HALEngine: Engine {
     }
 
     func debugKill() async {
-        if let p = procID { AudioDeviceStop(aggID, p) }   // Mac-Ton bleibt stehen, Mikrofon läuft weiter
+        if let p = procID { AudioDeviceStop(aggID, p) }   // Mac audio stops, the microphone keeps running
     }
 }
 
-guard CommandLine.arguments.count >= 3 else { log("Usage: aufnehmen <system.aac> <mic.aac>"); exit(2) }
+guard CommandLine.arguments.count >= 3 else { log("Usage: recorder <system.aac> <mic.aac>"); exit(2) }
 let sysURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let micURL = URL(fileURLWithPath: CommandLine.arguments[2])
-// Bevorzugt Core Audio (unabhängig vom Bildschirm); ScreenCaptureKit nur als Ersatz
+// Prefer Core Audio (independent of the display); ScreenCaptureKit only as fallback
 let halSys = PCMTrack(url: sysURL, label: "mac"), halMic = PCMTrack(url: micURL, label: "mic")
 var sysTrack: TrackLike = halSys
 var micTrack: TrackLike = halMic
@@ -644,8 +644,8 @@ var engine: Engine = HALEngine(sys: halSys, mic: halMic)
 var engineName = "Core Audio"
 let started = Date()
 
-// Pegelanzeige in dB (logarithmisch wie das Ohr): -66 dB (kaum hörbar) bis -6 dB (laut).
-// So zeigt auch leises Sprechen einen deutlichen Ausschlag.
+// Level meter in dB (logarithmic like the ear): -66 dB (barely audible) to -6 dB (loud).
+// So even quiet speech shows a clear deflection.
 func bar(_ p: Float) -> String {
     let cells = 10
     let db: Float = p > 0.00002 ? 20 * Float(log10(Double(p))) : -100
@@ -669,7 +669,7 @@ for sig in [SIGINT, SIGTERM] {
 }
 
 Task {
-    // Mikrofon-Berechtigung prüfen (und bei Bedarf anfragen), damit ein Fehler sichtbar wird
+    // Check the microphone permission (and ask if needed), so that a problem is visible
     let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
     let names: [AVAuthorizationStatus: String] = [.notDetermined: "not asked yet", .restricted: "restricted", .denied: "DENIED", .authorized: "allowed"]
     log("Microphone permission: \(names[micAuth] ?? "?")")
@@ -679,7 +679,7 @@ Task {
     }
     log("Default microphone: \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "NONE FOUND")")
     var started = false
-    if ProcessInfo.processInfo.environment["AUFNEHMEN_ENGINE"] != "sck" {
+    if ProcessInfo.processInfo.environment["RECORDER_ENGINE"] != "sck" {
         do { try await engine.start(); started = true; log("Capture method: Core Audio (keeps running with the screen off)") }
         catch {
             log("Core Audio capture not possible: \(error.localizedDescription)")
@@ -689,7 +689,7 @@ Task {
     if !started {
         log("Capture method: ScreenCaptureKit (warning: stops when the screen turns off)")
         engineName = "ScreenCaptureKit"
-        // Dieser Weg kann nur in .m4a schreiben (nicht in .aac)
+        // This method can only write .m4a (not .aac)
         let s = Track(url: sysURL.deletingPathExtension().appendingPathExtension("m4a"))
         let m = Track(url: micURL.deletingPathExtension().appendingPathExtension("m4a"))
         sysTrack = s; micTrack = m
@@ -704,7 +704,7 @@ Task {
     }
 }
 
-// Menüleisten-Symbol statt Dialog-Fenster: zeigt die Zeit, Klick -> "Aufnahme beenden"
+// Menu bar item instead of a dialog window: shows the time, click -> "Stop recording"
 final class MenuHandler: NSObject {
     @objc func stopTapped() {
         Task {
@@ -736,23 +736,23 @@ func setStatusTitle(_ text: String) {
 }
 setStatusTitle("● REC 00:00:00")
 
-// Verhindert, dass der Mac während der Aufnahme von selbst einschläft (Deckel zu schläft trotzdem)
+// Keeps the Mac from falling asleep by itself while recording (closing the lid still does)
 var assertionID: IOPMAssertionID = 0
 IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                             IOPMAssertionLevel(kIOPMAssertionLevelOn),
                             "Meeting recording" as CFString, &assertionID)
 
-// Schlafen und Aufwachen im Protokoll festhalten (zur Fehlersuche)
+// Write sleep and wake to the log (for troubleshooting)
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac is going to sleep") }
 NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac woke up") }
 
 var lastSys = 0, lastMic = 0, stalledSys = 0, stalledMic = 0, stalled = 0
-let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
+let testRestart = ProcessInfo.processInfo.environment["RECORDER_TEST_RESTART"] != nil   // for tests only
 
-// Ein Takt alle 0,2 s: Pegel-Anzeige flüssig aktualisieren. Jede 5. Runde (1 s): Uhr, Wächter, Protokoll.
+// One tick every 0.2 s: smooth level meter. Every 5th round (1 s): clock, watchdog, log.
 var tick = 0
-var secSys: Float = 0, secMic: Float = 0          // Spitzenwert der letzten Sekunde (fürs Protokoll)
-var showSys: Float = 0, showMic: Float = 0        // Anzeige mit langsamem Abklingen
+var secSys: Float = 0, secMic: Float = 0          // peak of the last second (for the log)
+var showSys: Float = 0, showMic: Float = 0        // display with slow decay
 var clockText = "00:00:00", writtenText = "00:00:00", mbText = "0.0", pausedNow = false
 
 let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -766,7 +766,7 @@ timer.setEventHandler {
     if tick % 5 == 0 {
         let t = Int(Date().timeIntervalSince(started))
         clockText = String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
-        // Wächter: kommen keine Audiodaten mehr an (z. B. nach dem Aufwachen), Stream neu starten
+        // Watchdog: no more audio data arriving (e.g. after waking up)? Restart the stream.
         let sc = sysTrack.count, mc = micTrack.count
         stalledSys = (sc == lastSys) ? stalledSys + 1 : 0
         stalledMic = (mc == lastMic) ? stalledMic + 1 : 0
@@ -776,7 +776,7 @@ timer.setEventHandler {
         if stalled >= 4 { engine.restart("no audio data for \(stalled) s", sysStalled: stalledSys >= 4, micStalled: stalledMic >= 4) }
         if testRestart && t == 8 { Task { log("TEST: stalling the capture"); await engine.debugKill() } }
         pausedNow = stalled >= 3 || engine.isRestarting
-        // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
+        // How much audio is really in the files (not the clock) and how big they are
         let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
         writtenText = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
         mbText = String(format: "%.1f", Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576)
@@ -790,7 +790,7 @@ timer.setEventHandler {
     if pausedNow { line += "  PAUSED, restarting ..." }
     else if tick >= 25 && !micTrack.received { line += "  (no microphone audio!)" }
     var ws = winsize(); _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)
-    if ws.ws_col > 10 && line.count > Int(ws.ws_col) - 1 { line = String(line.prefix(Int(ws.ws_col) - 1)) }   // nie länger als das Fenster
+    if ws.ws_col > 10 && line.count > Int(ws.ws_col) - 1 { line = String(line.prefix(Int(ws.ws_col) - 1)) }   // never longer than the window
     print("\r\u{1B}[K" + line, terminator: "")
     fflush(stdout)
 }
@@ -798,19 +798,19 @@ timer.resume()
 app.run()
 SWIFT
 
-# 1) Programm bereitstellen (wird nur kompiliert, wenn es fehlt oder sich geändert hat)
+# 1) Provide the program (compiled only if it is missing or has changed)
 if ! command -v swiftc >/dev/null 2>&1; then
   fail "The Swift compiler is missing. Install it with: xcode-select --install  (then start this file again)"
 fi
 HASH="$(printf '%s' "$SWIFT_SRC" | shasum | cut -c1-12)"
-BIN="$CACHE/aufnehmen-$HASH"
+BIN="$CACHE/recorder-$HASH"
 if [[ ! -x "$BIN" ]]; then
   clear
   echo "One-time setup: building the recorder ... (about half a minute)"
   mkdir -p "$CACHE"
-  rm -f "$CACHE"/aufnehmen-*
-  printf '%s\n' "$SWIFT_SRC" > "$CACHE/aufnehmen.swift"
-  if ! swiftc -swift-version 5 -O -suppress-warnings "$CACHE/aufnehmen.swift" -o "$BIN"; then
+  rm -f "$CACHE"/recorder-*
+  printf '%s\n' "$SWIFT_SRC" > "$CACHE/recorder.swift"
+  if ! swiftc -swift-version 5 -O -suppress-warnings "$CACHE/recorder.swift" -o "$BIN"; then
     rm -f "$BIN"
     fail "The recorder could not be built. See the error message above."
   fi
@@ -819,17 +819,17 @@ fi
 mkdir -p "$OUT_DIR" || fail "Could not create the folder $OUT_DIR."
 STAMP="$(date +%Y-%m-%d_%H-%M)"
 OUT="$OUT_DIR/Meeting_$STAMP.m4a"
-# Gibt es den Namen schon, hängen wir eine Nummer an
+# If the name exists already, append a number
 N=2; while [[ -e "$OUT" ]]; do OUT="$OUT_DIR/Meeting_${STAMP}_$N.m4a"; N=$((N + 1)); done
 
-# Rohdaten (zwei Spuren + Protokoll) liegen in einem eigenen Ordner neben den Aufnahmen.
-# Er wird NUR gelöscht, wenn alles geklappt hat - bei Fehlern oder Absturz bleibt er erhalten.
+# Raw files (two tracks + log) live in their own folder next to the recordings.
+# It is deleted ONLY if everything worked - after errors or a crash it stays.
 WORK="$(mktemp -d "$OUT_DIR/Raw_data_${STAMP}_XXXX")" || fail "Cannot write to $OUT_DIR."
 LOG="$WORK/recording.log"
-LOG_KEEP="$CACHE/last-recording.log"   # Kopie zur Fehlersuche, auch nach Fehlern
+LOG_KEEP="$CACHE/last-recording.log"   # copy for troubleshooting, also after errors
 trap 'cp "$LOG" "$LOG_KEEP" 2>/dev/null' EXIT
 
-# Fehler nach dem Start: sagen, wo die Rohdaten liegen
+# Errors after the start: say where the raw files are
 fail_keep() {
   if [[ -n "$(find "$WORK" -type f \( -name '*.aac' -o -name '*.m4a' \) -size +0 2>/dev/null)" ]]; then
     echo "${RED}The raw files were NOT deleted: $WORK${RESET}"
@@ -839,7 +839,7 @@ fail_keep() {
   fail "$1"
 }
 
-# 3) Aufnahme starten (läuft im Hintergrund, zeigt Zeit und Pegel in diesem Fenster)
+# 3) Start recording (runs in the background, shows time and level in this window)
 clear
 echo "${BOLD}Recording${RESET}"
 echo "Your microphone and the sound of your Mac are being recorded."
@@ -860,8 +860,8 @@ if ! kill -0 "$REC_PID" 2>/dev/null; then
   fail_keep "The recording could not start. A permission is probably missing (see above)."
 fi
 
-# 4) Warten, bis die Aufnahme beendet wird: Menüleiste "Aufnahme beenden" oder Strg+C
-#    (Strg+C geht an das Aufnahme-Programm und an dieses Skript; das Skript macht weiter.)
+# 4) Wait until recording is stopped: menu bar "Stop recording" or Ctrl+C
+#   (Ctrl+C reaches the recorder and this script; the script carries on.)
 trap ':' INT
 while kill -0 "$REC_PID" 2>/dev/null; do
   wait "$REC_PID" 2>/dev/null
@@ -871,11 +871,11 @@ echo
 echo
 echo "Saving the recording ..."
 
-# 5) Beide Spuren zu einer Datei mischen
+# 5) Mix both tracks into one file
 HAVE_MAC=0; HAVE_MIC=0; WARN=""; CRASHED=0
-# Ohne diese Zeile im Protokoll wurde das Aufnahme-Programm nicht normal beendet
+# Without this line in the log the recorder did not end normally
 grep -q "Recording finished cleanly" "$LOG" || CRASHED=1
-# Spurdatei suchen (.aac, beim Ersatzweg .m4a); nur lesbare Dateien zählen
+# Find the track file (.aac, with the fallback .m4a); only readable files count
 track_file() {
   local f
   for f in "$WORK/$1.aac" "$WORK/$1.m4a"; do
@@ -888,7 +888,7 @@ MAC_FILE="$(track_file mac)"; MIC_FILE="$(track_file mic)"
 [[ -n "$MAC_FILE" ]] && HAVE_MAC=1
 [[ -n "$MIC_FILE" ]] && HAVE_MIC=1
 
-# Ist eine Spur komplett stumm? (z. B. fehlende Berechtigung für die Systemaudio-Aufnahme)
+# Is a track completely silent? (e.g. missing permission for system audio)
 max_volume() { ffmpeg -hide_banner -i "$1" -af volumedetect -f null - 2>&1 | sed -n 's/.*max_volume: \(-*[0-9.]*\) dB.*/\1/p' | head -1; }
 SILENT=""
 for T in mac mic; do
@@ -915,7 +915,7 @@ else
   fail_keep "No sound was recorded. Check the permissions for Terminal (Screen & System Audio Recording, Microphone)."
 fi
 
-# Kontrolle: Wie lang ist die Datei wirklich, verglichen mit der Dauer der Aufnahme?
+# Check: how long is the file really, compared with how long the recording ran?
 fmt_duration() { local s="$1"; if (( s >= 3600 )); then printf '%d h %02d min' $((s / 3600)) $((s % 3600 / 60)); elif (( s >= 60 )); then printf '%d min %02d s' $((s / 60)) $((s % 60)); else printf '%d s' "$s"; fi; }
 ELAPSED=$(( $(date +%s) - START_TS ))
 FILE_SECS="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT" 2>/dev/null | cut -d. -f1)"
@@ -942,9 +942,9 @@ else
   rm -rf "$WORK"
 fi
 
-# 6) Fertig-Dialog, optional gleich transkribieren
-# Die Texte gehen als Argumente an AppleScript: Anführungszeichen in einer Warnung
-# oder im Pfad dürfen das Skript nicht zerlegen. "activate" holt den Dialog nach vorne.
+# 6) Final dialog, optionally transcribe right away
+# The texts are passed to AppleScript as arguments: quotes in a warning
+# or in a path must not break the script. "activate" brings the dialog to the front.
 read -r -d '' DONE_DIALOG <<'APPLESCRIPT'
 on run argv
   set msg to "Recording saved:" & return & return & item 1 of argv & return & item 2 of argv & return & return & item 3 of argv
@@ -958,17 +958,17 @@ on run argv
   display dialog msg buttons btns default button defaultBtn with title "Record"
 end run
 APPLESCRIPT
-CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transkribieren.command" ]] && CAN_TRANSCRIBE=1
+CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transcribe.command" ]] && CAN_TRANSCRIBE=1
 ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}The final dialog could not be shown. The recording is saved.${RESET}"
 if [[ "$ANSWER" == *"Delete"* ]]; then
-  # In den Papierkorb statt endgültig löschen, falls man sich verklickt hat
+  # Move to the Trash instead of deleting for good, in case of a wrong click
   to_trash() {
     /usr/bin/trash "$1" 2>/dev/null || mv -n "$1" "$HOME/.Trash/" 2>/dev/null
     [[ ! -e "$1" ]]
   }
   FAILED=0
   to_trash "$OUT" || FAILED=1
-  if [[ -d "$WORK" ]]; then to_trash "$WORK" || FAILED=1; fi   # Rohdaten (nur nach einem Absturz noch da)
+  if [[ -d "$WORK" ]]; then to_trash "$WORK" || FAILED=1; fi   # raw files (only still there after a crash)
   if (( FAILED )); then
     echo "${RED}The recording could not be moved to the Trash: $OUT${RESET}"
     exit 1
@@ -978,8 +978,8 @@ if [[ "$ANSWER" == *"Delete"* ]]; then
   exit 0
 fi
 if [[ "$ANSWER" == *"Transcribe"* ]]; then
-  "$HERE/__Transkribieren.command" "$OUT"
+  "$HERE/__Transcribe.command" "$OUT"
   exit $?
 fi
-[[ -z "$WARN" && -n "$ANSWER" ]] && close_window   # bei einer Warnung bleibt das Fenster offen
+[[ -z "$WARN" && -n "$ANSWER" ]] && close_window   # with a warning the window stays open
 exit 0

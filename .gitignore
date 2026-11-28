@@ -1,5 +1,5 @@
 .DS_Store
-# Aufnahmen, Transkripte und Modelle gehören nicht ins Repo
+# Recordings, transcripts and models do not belong in the repository
 *.m4a
 *.aac
 *.mp3

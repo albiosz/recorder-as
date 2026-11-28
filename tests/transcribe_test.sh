@@ -1,10 +1,10 @@
-# __Transkribieren.command mit nachgemachtem whisper und beantworteten Dialogen.
+# __Transcribe.command with a fake whisper and answered dialogs.
 prepare() {
-  install_script __Transkribieren.command
-  mkdir -p "$HOME/whisper" "$HOME/Aufnahmen"
+  install_script __Transcribe.command
+  mkdir -p "$HOME/whisper" "$HOME/Recordings"
   : > "$HOME/whisper/ggml-large-v3.bin"
   : > "$HOME/whisper/ggml-large-v3-turbo.bin"
-  INPUT="$HOME/Aufnahmen/Besprechung mit \"Zitat\" 1.wav"
+  INPUT="$HOME/Recordings/Meeting with \"quote\" 1.wav"
   make_tone "$INPUT" 1
   export STUB_SETTINGS='Automatic\tggml-large-v3.bin\t1'
   stub whisper-cli <<'STUB'
@@ -13,25 +13,25 @@ printf '%s\n' "$@" > "$CALLS/whisper_args"
 fmt=""; out=""
 while [[ $# -gt 0 ]]; do case "$1" in -ovtt) fmt=vtt ;; -otxt) fmt=txt ;; -of) out="$2"; shift ;; esac; shift; done
 echo "whisper_print_progress_callback: progress =  50%" >&2
-[[ -n "$STUB_WHISPER_FAIL" ]] && { echo "kaputtes Modell" >&2; exit 3; }
+[[ -n "$STUB_WHISPER_FAIL" ]] && { echo "broken model" >&2; exit 3; }
 echo "whisper_print_progress_callback: progress = 130%" >&2
-if [[ $fmt == vtt ]]; then printf 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n Hallo Welt.\n\n00:12:34.500 --> 00:12:40.000\n Zweiter Satz.\n' > "$out.vtt"
-else printf ' Hallo Welt.\n' > "$out.txt"; fi
+if [[ $fmt == vtt ]]; then printf 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n Hello world.\n\n00:12:34.500 --> 00:12:40.000\n Second sentence.\n' > "$out.vtt"
+else printf ' Hello world.\n' > "$out.txt"; fi
 STUB
 }
-run_app() { LC_ALL=C /bin/bash "$APP/__Transkribieren.command" "$@" > "$SANDBOX/out" 2>&1; }
+run_app() { LC_ALL=C /bin/bash "$APP/__Transcribe.command" "$@" > "$SANDBOX/out" 2>&1; }
 arg_after() { awk -v f="$1" 'found{print; exit} $0==f{found=1}' "$CALLS/whisper_args"; }
 transcript() { cat "${INPUT%.*}.txt"; }
 
 test_transcript_with_timestamps_next_to_recording() {
   prepare; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
-  assert_eq "$(transcript)" $'[00:00:01] Hallo Welt.\n[00:12:34] Zweiter Satz.'
+  assert_eq "$(transcript)" $'[00:00:01] Hello world.\n[00:12:34] Second sentence.'
   assert_no_file "${INPUT%.*}.vtt"
-  wait_for_file "$CALLS/window_closed" || fail "Terminal-Fenster wird nicht geschlossen"
+  wait_for_file "$CALLS/window_closed" || fail "Terminal window is not closed"
 }
 test_transcript_without_timestamps() {
   prepare; export STUB_SETTINGS='Automatic\tggml-large-v3.bin\t0'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
-  assert_eq "$(transcript)" " Hallo Welt."
+  assert_eq "$(transcript)" " Hello world."
 }
 test_language_choice_is_passed_to_whisper() {
   prepare
@@ -61,22 +61,22 @@ test_vad_is_used_only_when_installed() {
 }
 test_missing_model_shows_error_and_keeps_window_open() {
   prepare; rm "$HOME/whisper/ggml-large-v3.bin"
-  run_app "$INPUT" && fail "sollte fehlschlagen"
+  run_app "$INPUT" && fail "should fail"
   assert_contains "$(cat "$SANDBOX/out")" "Model not found"
   assert_file "$CALLS/error_dialog"; sleep 0.3; assert_no_file "$CALLS/window_closed"
 }
 test_whisper_failure_shows_its_message_and_writes_no_transcript() {
   prepare; export STUB_WHISPER_FAIL=1
-  run_app "$INPUT" && fail "sollte fehlschlagen"
-  assert_contains "$(cat "$SANDBOX/out")" "kaputtes Modell"
+  run_app "$INPUT" && fail "should fail"
+  assert_contains "$(cat "$SANDBOX/out")" "broken model"
   assert_no_file "${INPUT%.*}.txt"; sleep 0.3; assert_no_file "$CALLS/window_closed"
 }
 test_file_dialog_starts_in_recordings_folder() {
-  prepare; export STUB_FILE=""; run_app || fail "Abbrechen soll ohne Fehler enden"
-  assert_eq "$(cat "$CALLS/file_dialog_args")" "$HOME/Aufnahmen"
+  prepare; export STUB_FILE=""; run_app || fail "cancelling should end without error"
+  assert_eq "$(cat "$CALLS/file_dialog_args")" "$HOME/Recordings"
 }
 test_cancel_in_settings_does_nothing() {
-  prepare; export STUB_SETTINGS=""; run_app "$INPUT" || fail "Abbrechen soll ohne Fehler enden"
+  prepare; export STUB_SETTINGS=""; run_app "$INPUT" || fail "cancelling should end without error"
   assert_no_file "$CALLS/whisper_args"
 }
 test_done_dialog_works_with_quotes_in_file_name() {
@@ -88,16 +88,16 @@ test_progress_bar_is_ascii_and_capped() {
   local out; out="$(cat "$SANDBOX/out")"
   assert_contains "$out" "[##########..........] 50%"
   assert_contains "$out" "[####################] 100%"
-  load_function __Transkribieren.command progress_bar
+  load_function __Transcribe.command progress_bar
   assert_eq "$(progress_bar 0)" "[....................]"
 }
 test_automatic_is_preselected_and_polish_is_offered() {
-  # Der erste Eintrag der Liste ist vorausgewählt (es gibt keine andere Vorauswahl)
-  local src; src="$(cat "$REPO/__Transkribieren.command")"
+  # The first entry of the list is preselected (nothing else preselects)
+  local src; src="$(cat "$REPO/__Transcribe.command")"
   assert_contains "$src" 'var langs = ["Automatic", "English", "German", "Polish"];'
   assert_not_contains "$src" "langPop.selectItem"
 }
 test_time_format() {
-  load_function __Transkribieren.command fmt_time
+  load_function __Transcribe.command fmt_time
   assert_eq "$(fmt_time 35)" "35 s"; assert_eq "$(fmt_time 252)" "4 min 12 s"; assert_eq "$(fmt_time 3900)" "1 h 05 min"
 }

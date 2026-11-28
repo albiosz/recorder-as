@@ -1,14 +1,14 @@
 
-// Testprogramm um die echten Klassen herum (wird von tests/recorder_test.sh angehängt).
-// harness bar <pegel>
-// harness tone|gap|crash <datei> <rate> <kanäle> interleaved|planar
+// Test program around the real classes (appended by tests/recorder_test.sh).
+// harness bar <level>
+// harness tone|gap|crash <file> <rate> <channels> interleaved|planar
 let a = CommandLine.arguments
 if a[1] == "bar" { print(bar(Float(a[2])!)); exit(0) }
 let rate = Double(a[3])!, channels = AVAudioChannelCount(a[4])!
 let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: channels, interleaved: a[5] == "interleaved")!
 let track = PCMTrack(url: URL(fileURLWithPath: a[2]), label: "test")
 var position = 0
-// Liefert 1000-Hz-Ton in Echtzeit, so wie ein Aufnahmegerät
+// Delivers a 1000 Hz tone in real time, like a capture device
 func feed(seconds: Double) {
     let frames = Int(rate / 50)
     let begin = ProcessInfo.processInfo.systemUptime
@@ -31,7 +31,7 @@ switch a[1] {
 case "gap": feed(seconds: 1.5); Thread.sleep(forTimeInterval: 1.0); feed(seconds: 1.5)
 default: feed(seconds: 3)
 }
-if a[1] == "crash" { Thread.sleep(forTimeInterval: 0.5); abort() }   // ohne finish()
+if a[1] == "crash" { Thread.sleep(forTimeInterval: 0.5); abort() }   // without finish()
 let done = DispatchSemaphore(value: 0)
 Task.detached { await track.finish(); done.signal() }
 done.wait()

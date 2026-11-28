@@ -1,25 +1,24 @@
-# __App-erstellen.command: baut echte Apps, aber in der Sandbox; sie werden nie gestartet.
-build() {   # build ordnername
+# __Create-App.command: builds a real app, but inside the sandbox; it is never launched.
+build() {   # build folder-name
   PROJECT="$SANDBOX/$1"; mkdir -p "$PROJECT"
-  cp "$REPO/__App-erstellen.command" "$REPO/__Aufnehmen.command" "$PROJECT/"
-  APP_ORDNER="$SANDBOX/Applications" /bin/bash "$PROJECT/__App-erstellen.command" > "$SANDBOX/out" 2>&1 || fail "$(cat "$SANDBOX/out")"
+  cp "$REPO/__Create-App.command" "$REPO/__Record.command" "$PROJECT/"
+  APPS_DIR="$SANDBOX/Applications" /bin/bash "$PROJECT/__Create-App.command" > "$SANDBOX/out" 2>&1 || fail "$(cat "$SANDBOX/out")"
 }
-source_of() { /usr/bin/osadecompile "$SANDBOX/Applications/$1.app/Contents/Resources/Scripts/main.scpt"; }
+source_of_app() { /usr/bin/osadecompile "$SANDBOX/Applications/RecorderAS.app/Contents/Resources/Scripts/main.scpt"; }
 
-test_builds_both_apps_pointing_to_the_script() {
-  build projekt
-  local name; for name in Aufnehmen Record; do
-    assert_contains "$(source_of $name)" "$PROJECT/__Aufnehmen.command"
-  done
+test_builds_one_app_called_recorderas_pointing_to_the_script() {
+  build project
+  assert_eq "$(ls "$SANDBOX/Applications")" "RecorderAS.app"
+  assert_contains "$(source_of_app)" "$PROJECT/__Record.command"
 }
 test_app_opens_only_one_terminal_window() {
-  build projekt; local s; s="$(source_of Aufnehmen | tr -d '\t')"
+  build project; local s; s="$(source_of_app | tr -d '\t')"
   assert_contains "$s" 'application "Terminal" is running'
   assert_contains "$s" "do script cmd in window 1"
-  # "activate" vor dem Prüfen hatte immer ein zusätzliches leeres Fenster erzeugt
+  # "activate" before the check always created an extra empty window
   assert_not_contains "$s" $'tell application "Terminal"\nactivate'
 }
 test_works_with_spaces_and_quotes_in_folder_name() {
-  build 'Mein "neues" Projekt'
-  assert_contains "$(source_of Aufnehmen)" '\"neues\" Projekt/__Aufnehmen.command'
+  build 'My "new" project'
+  assert_contains "$(source_of_app)" '\"new\" project/__Record.command'
 }
