@@ -144,7 +144,7 @@ file, `~/Recordings/Meeting_<date>_<time>.m4a`. Afterwards a dialog lets you
 transcribe it right away (**Transcribe**), just keep it (**Keep**) or move
 it to the Trash (**Delete**).
 
-- No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
+- No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio
   and the microphone are captured directly with Core Audio.
 - **It keeps recording when the screen turns off or the Mac is locked.** (Closing the
   lid still puts the Mac to sleep, see below.)
