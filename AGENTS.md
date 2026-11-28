@@ -185,6 +185,10 @@ and keep recording when the screen turns off or the Mac is locked.
   itself (accessory activation policy, no Dock icon, no window), so no dialog
   stays on screen and the Terminal window can be minimized. Ctrl+C also works: the
   bash script traps INT, waits in a loop until the recorder has exited, then mixes.
+- **Never splice variable text into AppleScript source.** Pass it as arguments
+  (`on run argv`). The silent-Mac warning contains double quotes, which broke the
+  finished dialog: it silently never appeared. The dialogs call `activate` so they
+  come to the front even if the Terminal is minimized.
 - The finished-dialog offers **Transkribieren**, which calls
   `__Transkribieren.command "<file>"` (it accepts the file as `$1`, skipping the
   file picker; otherwise its picker starts in `$AUFNAHMEN_ORDNER` → `~/Aufnahmen`

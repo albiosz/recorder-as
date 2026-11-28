@@ -262,7 +262,7 @@ echo
 
 if transkribiere "$FILE" "$LANG_CODE" "$TIMES"; then
   OUT="${FILE%.*}.txt"
-  ANSWER="$(osascript -e "display dialog \"Fertig!\" & return & return & \"$(basename "$OUT")\" buttons {\"OK\", \"Im Finder zeigen\"} default button \"OK\"" 2>/dev/null)"
+  ANSWER="$(osascript -e 'on run argv' -e 'activate' -e 'display dialog "Fertig!" & return & return & item 1 of argv buttons {"OK", "Im Finder zeigen"} default button "OK"' -e 'end run' "$(basename "$OUT")" 2>/dev/null)"
   if [[ "$ANSWER" == *"Im Finder zeigen"* ]]; then
     open -R "$OUT"
   fi

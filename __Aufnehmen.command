@@ -943,14 +943,26 @@ else
 fi
 
 # 6) Fertig-Dialog, optional gleich transkribieren
-BUTTONS='{"OK"}'; DEFAULT_BTN="OK"
-if [[ -x "$HERE/__Transkribieren.command" ]]; then
-  BUTTONS='{"OK", "Transkribieren"}'; DEFAULT_BTN="Transkribieren"
-fi
-ANSWER="$(osascript -e "display dialog \"Aufnahme gespeichert:\" & return & return & \"$(basename "$OUT")\" & return & \"$LENGTH_INFO\" & return & return & \"$WARN\" buttons $BUTTONS default button \"$DEFAULT_BTN\" with title \"Aufnehmen\"" 2>/dev/null)"
+# Die Texte gehen als Argumente an AppleScript: Anführungszeichen in einer Warnung
+# oder im Pfad dürfen das Skript nicht zerlegen. "activate" holt den Dialog nach vorne.
+read -r -d '' DONE_DIALOG <<'APPLESCRIPT'
+on run argv
+  set msg to "Aufnahme gespeichert:" & return & return & item 1 of argv & return & item 2 of argv & return & return & item 3 of argv
+  set btns to {"OK"}
+  set defaultBtn to "OK"
+  if item 4 of argv is "1" then
+    set btns to {"OK", "Transkribieren"}
+    set defaultBtn to "Transkribieren"
+  end if
+  activate
+  display dialog msg buttons btns default button defaultBtn with title "Aufnehmen"
+end run
+APPLESCRIPT
+CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transkribieren.command" ]] && CAN_TRANSCRIBE=1
+ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}Der Fertig-Dialog konnte nicht angezeigt werden. Die Aufnahme ist gespeichert.${RESET}"
 if [[ "$ANSWER" == *"Transkribieren"* ]]; then
   "$HERE/__Transkribieren.command" "$OUT"
   exit $?
 fi
-[[ -z "$WARN" ]] && close_window   # bei einer Warnung bleibt das Fenster offen
+[[ -z "$WARN" && -n "$ANSWER" ]] && close_window   # bei einer Warnung bleibt das Fenster offen
 exit 0
