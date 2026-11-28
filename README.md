@@ -18,9 +18,40 @@ see when something was said:
 > All dialogs and messages are in English. Recordings can be transcribed in English,
 > German or Polish; by default the language is detected automatically.
 
+## Quick setup
+
+About 15 minutes, mostly waiting for downloads. You need a Mac with **macOS 15 or
+newer** (tested on Apple Silicon).
+
+1. **Install [Homebrew](https://brew.sh)**, if you don't have it yet. Open the
+   Terminal app, paste the command shown on brew.sh and follow its instructions
+   (it also installs Apple's command line tools, which the recorder needs).
+2. **Get this folder.** On GitHub choose **Code → Download ZIP**, unzip it and put
+   the folder somewhere it can stay, for example your home folder. (The repository
+   is private: ask the owner for access, or to send you the ZIP.)
+3. **Install the tools:** double-click **`__Installieren.command`**. A red message
+   saying the model is missing is expected at this point.
+4. **Get a model:** double-click **`__Modelle.command`**, pick
+   `ggml-large-v3-turbo.bin` (about 1.6 GB, a good balance of speed and accuracy),
+   click **Download**, then **Set as default**.
+5. **Make recording easy to start:** double-click **`__App-erstellen.command`**.
+   Now Cmd+Space → `Record` → Enter starts a recording.
+6. **Test it once:** start a recording, play a video and say something, click
+   **● REC** in the menu bar → **Stop recording**, then **Transcribe**. Allow the
+   permissions macOS asks for (system audio, microphone, controlling Terminal).
+
+**If macOS refuses to open a file** ("Apple could not verify ..."): click
+**Done**, open System Settings → Privacy & Security, scroll down and click
+**Open Anyway**. This happens once per file for downloaded copies. Only do this
+for a copy you got from someone you trust.
+
+Recordings are saved in `~/Aufnahmen`. Always tell people before you record them.
+
+The sections below explain each part in more detail.
+
 ## Requirements
 
-- A Mac running macOS (tested on Apple Silicon)
+- A Mac running macOS 15 or newer for recording (tested on Apple Silicon)
 - [Homebrew](https://brew.sh)
 - About 3.2 GB of free disk space for the model
 
@@ -42,9 +73,8 @@ Double-click **`__Installieren.command`** (or run `./__Installieren.command` in 
 It installs `ffmpeg` and `whisper-cpp` via Homebrew and creates the folder
 `~/whisper`. It does **not** download the model.
 
-On first launch, macOS may complain that the file is from an unverified
-developer. In that case: right-click the file → **Open** → **Open**.
-If the file does not start, run `chmod +x *.command`.
+If macOS refuses to open the file, see the note under **Quick setup**.
+If the file does not start at all, run `chmod +x *.command` in the folder.
 
 ### 3. Put the model in place (**nothing works without it**)
 
@@ -78,7 +108,7 @@ curl -fL -o ~/whisper/ggml-silero-v5.1.2.bin \
 ```
 
 If the file exists, it is used automatically. The terminal then shows
-"(VAD ist aktiv)".
+"(VAD is active)".
 
 ### Checklist
 
