@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# __Install.command – double-click, installs everything for __Transcribe.command
+# Install.command – double-click, installs everything for Transcribe.command
 # (ffmpeg + whisper-cpp via Homebrew). The model is NOT downloaded:
-# copy it from another Mac or use __Models.command.
+# copy it from another Mac or use Models.command.
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -51,7 +51,7 @@ echo
 # 4) Check for the model and point it out clearly
 if [[ -f "$MODEL" ]]; then
   echo "${GREEN}Model found: $MODEL${RESET}"
-  echo "All set. You can now use __Transcribe.command."
+  echo "All set. You can now use Transcribe.command."
 else
   echo "${RED}============================================================${RESET}"
   echo "${RED} IMPORTANT: The model is still missing!${RESET}"

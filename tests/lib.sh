@@ -104,5 +104,5 @@ holes() {  # number of silent holes > 50 ms in the section
   PATH="/opt/homebrew/bin:$PATH" ffmpeg -hide_banner -ss "$2" -t "$3" -i "$1" -af "silencedetect=noise=-60dB:d=0.05" -f null - 2>&1 | grep -c "silence_start"
 }
 # The embedded Swift program as a file
-extract_swift() { ( eval "$(sed -n "/^read -r -d '' SWIFT_SRC/,/^SWIFT\$/p" "$REPO/__Record.command")"; printf '%s\n' "$SWIFT_SRC" ) > "$1"; [[ -s "$1" ]] || fail "Swift source not found"; }
-recorder_hash() { ( eval "$(sed -n "/^read -r -d '' SWIFT_SRC/,/^SWIFT\$/p" "$REPO/__Record.command")"; printf '%s' "$SWIFT_SRC" | shasum | cut -c1-12 ); }
+extract_swift() { ( eval "$(sed -n "/^read -r -d '' SWIFT_SRC/,/^SWIFT\$/p" "$REPO/Record.command")"; printf '%s\n' "$SWIFT_SRC" ) > "$1"; [[ -s "$1" ]] || fail "Swift source not found"; }
+recorder_hash() { ( eval "$(sed -n "/^read -r -d '' SWIFT_SRC/,/^SWIFT\$/p" "$REPO/Record.command")"; printf '%s' "$SWIFT_SRC" | shasum | cut -c1-12 ); }

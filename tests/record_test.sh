@@ -1,13 +1,13 @@
-# Flow of __Record.command with a fake recorder binary (no microphone, no sound):
+# Flow of Record.command with a fake recorder binary (no microphone, no sound):
 # mixing, warnings, raw files, dialog buttons.
 prepare() {   # prepare scenario
   export FAKE="$1"
-  install_script __Record.command
-  cat > "$APP/__Transcribe.command" <<'STUB'
+  install_script Record.command
+  cat > "$APP/Transcribe.command" <<'STUB'
 #!/bin/bash
 echo "$1" > "$CALLS/transcribe"
 STUB
-  chmod +x "$APP/__Transcribe.command"
+  chmod +x "$APP/Transcribe.command"
   command -v swiftc >/dev/null || skip "swiftc is missing"
   # If the program with the matching hash exists, nothing is compiled
   local cache="$HOME/Library/Caches/recorder-as"; mkdir -p "$cache"
@@ -31,7 +31,7 @@ FAKEREC
   chmod +x "$cache/recorder-$(recorder_hash)"
   OUT_DIR="$HOME/Recordings"
 }
-run_app() { /bin/bash "$APP/__Record.command" > "$SANDBOX/out" 2>&1; RC=$?; OUT="$(cat "$SANDBOX/out")"; }
+run_app() { /bin/bash "$APP/Record.command" > "$SANDBOX/out" 2>&1; RC=$?; OUT="$(cat "$SANDBOX/out")"; }
 recording() { ls "$OUT_DIR"/Meeting_*.m4a 2>/dev/null | head -n 1; }
 raw_folders() { ls -d "$OUT_DIR"/Raw_data_* 2>/dev/null; }
 dialog_line() { sed -n "$1p" "$CALLS/done_args"; }

@@ -1,6 +1,6 @@
-# __Install.command with a fake Homebrew.
+# Install.command with a fake Homebrew.
 prepare() {
-  install_script __Install.command "${1:-/usr/bin:/bin}"
+  install_script Install.command "${1:-/usr/bin:/bin}"
   stub curl <<'STUB'
 #!/bin/bash
 echo "$*" >> "$CALLS/curl"
@@ -11,7 +11,7 @@ make_brew() { stub brew <<'STUB'
 echo "$*" >> "$CALLS/brew"; exit ${STUB_BREW_RC:-0}
 STUB
 }
-run_app() { local rc; /bin/bash "$APP/__Install.command" > "$SANDBOX/out" 2>&1; rc=$?; OUT="$(cat "$SANDBOX/out")"; return $rc; }
+run_app() { local rc; /bin/bash "$APP/Install.command" > "$SANDBOX/out" 2>&1; rc=$?; OUT="$(cat "$SANDBOX/out")"; return $rc; }
 
 test_installs_tools_and_warns_that_model_is_missing() {
   prepare; make_brew; run_app

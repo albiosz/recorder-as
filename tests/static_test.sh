@@ -5,38 +5,38 @@ test_all_scripts_parse_with_bash_3_2() {
   local f; for f in "$REPO"/*.command "$REPO"/tests/*.sh; do /bin/bash -n "$f" || fail "syntax error: $f"; done
 }
 test_scripts_have_the_english_names() {
-  assert_eq "$(cd "$REPO" && ls *.command | tr '\n' ' ')" "__Create-App.command __Install.command __Models.command __Record.command __Transcribe.command "
+  assert_eq "$(cd "$REPO" && ls *.command | tr '\n' ' ')" "Create-App.command Install.command Models.command Record.command Transcribe.command "
 }
 test_scripts_are_executable_and_set_path() {
-  local f; for f in "$REPO"/__*.command; do
+  local f; for f in "$REPO"/*.command; do
     [[ -x "$f" ]] || fail "not executable: $f"
-    [[ "$f" == *__Create-App.command ]] && continue
+    [[ "$f" == *Create-App.command ]] && continue
     grep -q '^export PATH="/opt/homebrew/bin:/usr/local/bin:' "$f" || fail "Homebrew missing in PATH: $f"
   done
 }
 test_recorder_does_not_use_avaudioengine() {   # crashed with a Bluetooth headset
-  assert_not_contains "$(code_of __Record.command)" "AVAudioEngine("
-  assert_not_contains "$(code_of __Record.command)" "installTap"
+  assert_not_contains "$(code_of Record.command)" "AVAudioEngine("
+  assert_not_contains "$(code_of Record.command)" "installTap"
 }
 test_mac_sound_uses_the_real_device_sample_rate() {   # headphones: distorted and choppy
-  assert_contains "$(code_of __Record.command)" "audioProp(agg, kAudioDevicePropertyNominalSampleRate, &rate)"
+  assert_contains "$(code_of Record.command)" "audioProp(agg, kAudioDevicePropertyNominalSampleRate, &rate)"
 }
 test_recorder_never_makes_sound_or_notifications() {   # disturbs meetings
-  local code word; code="$(code_of __Record.command)"
+  local code word; code="$(code_of Record.command)"
   for word in NSSound NSBeep UNUserNotification NSUserNotification "display notification" afplay "say " AudioServicesPlay; do
     assert_not_contains "$code" "$word"
   done
 }
 test_recorder_picks_builtin_microphone_by_transport_type() {   # the headset delivered silence
-  assert_contains "$(code_of __Record.command)" "transportType == 0x626C746E"
+  assert_contains "$(code_of Record.command)" "transportType == 0x626C746E"
 }
 test_recorder_prevents_idle_sleep_and_keeps_consent_reminder() {
-  assert_contains "$(code_of __Record.command)" "kIOPMAssertionTypePreventUserIdleSystemSleep"
-  assert_contains "$(code_of __Record.command)" "Tell the other participants that you are recording."
+  assert_contains "$(code_of Record.command)" "kIOPMAssertionTypePreventUserIdleSystemSleep"
+  assert_contains "$(code_of Record.command)" "Tell the other participants that you are recording."
 }
 test_no_applescript_with_spliced_dialog_text() {   # quotes broke the dialog
   local line
-  line="$(grep -nE 'display dialog \\"(Recording saved|Done!.*basename)' "$REPO/__Record.command" "$REPO/__Transcribe.command")"
+  line="$(grep -nE 'display dialog \\"(Recording saved|Done!.*basename)' "$REPO/Record.command" "$REPO/Transcribe.command")"
   assert_eq "$line" "" "variable text spliced into AppleScript (use on run argv)"
 }
 test_everything_in_the_repository_is_english() {

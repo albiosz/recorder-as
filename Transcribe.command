@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# __Transcribe.command – double-click, choose a file, done.
+# Transcribe.command – double-click, choose a file, done.
 # Everything is in one file: no further script needed.
 # The result has the name of the input file, with .txt, and is saved next to it.
 #
@@ -12,7 +12,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MY_TTY="$(tty)"
 
-# Model: environment variable > file ~/whisper/default-model (set by __Models.command) > large-v3
+# Model: environment variable > file ~/whisper/default-model (set by Models.command) > large-v3
 DEFAULT_FILE="$HOME/whisper/default-model"
 if [[ -n "${WHISPER_MODEL:-}" ]]; then
   MODEL="$WHISPER_MODEL"
@@ -160,7 +160,7 @@ transcribe() {
 START_DIR="${RECORDINGS_DIR:-$HOME/Recordings}"
 [[ -d "$START_DIR" ]] || START_DIR="$HERE"
 
-# 1) File: passed as argument (e.g. by __Record.command) or chosen in the Mac dialog
+# 1) File: passed as argument (e.g. by Record.command) or chosen in the Mac dialog
 FILE="${1:-}"
 if [[ -z "$FILE" ]]; then
   FILE="$(osascript - "$START_DIR" <<'EOF' 2>/dev/null

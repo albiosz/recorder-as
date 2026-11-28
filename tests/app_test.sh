@@ -1,15 +1,15 @@
-# __Create-App.command: builds a real app, but inside the sandbox; it is never launched.
+# Create-App.command: builds a real app, but inside the sandbox; it is never launched.
 build() {   # build folder-name
   PROJECT="$SANDBOX/$1"; mkdir -p "$PROJECT"
-  cp "$REPO/__Create-App.command" "$REPO/__Record.command" "$PROJECT/"
-  APPS_DIR="$SANDBOX/Applications" /bin/bash "$PROJECT/__Create-App.command" > "$SANDBOX/out" 2>&1 || fail "$(cat "$SANDBOX/out")"
+  cp "$REPO/Create-App.command" "$REPO/Record.command" "$PROJECT/"
+  APPS_DIR="$SANDBOX/Applications" /bin/bash "$PROJECT/Create-App.command" > "$SANDBOX/out" 2>&1 || fail "$(cat "$SANDBOX/out")"
 }
 source_of_app() { /usr/bin/osadecompile "$SANDBOX/Applications/ASRecorder.app/Contents/Resources/Scripts/main.scpt"; }
 
 test_builds_one_app_called_asrecorder_pointing_to_the_script() {
   build project
   assert_eq "$(ls "$SANDBOX/Applications")" "ASRecorder.app"
-  assert_contains "$(source_of_app)" "$PROJECT/__Record.command"
+  assert_contains "$(source_of_app)" "$PROJECT/Record.command"
 }
 test_app_opens_only_one_terminal_window() {
   build project; local s; s="$(source_of_app | tr -d '\t')"
@@ -20,5 +20,5 @@ test_app_opens_only_one_terminal_window() {
 }
 test_works_with_spaces_and_quotes_in_folder_name() {
   build 'My "new" project'
-  assert_contains "$(source_of_app)" '\"new\" project/__Record.command'
+  assert_contains "$(source_of_app)" '\"new\" project/Record.command'
 }

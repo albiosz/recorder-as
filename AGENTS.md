@@ -23,17 +23,18 @@ snippets for the GUI.
 
 | File | Purpose |
 |---|---|
-| `__Transcribe.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Done!" dialog → closes its Terminal window. |
-| `__Install.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
-| `__Models.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installed"/"DEFAULT" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
-| `__Record.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Recordings`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
-| `__Create-App.command` | Creates `~/Applications/ASRecorder.app` (a tiny AppleScript applet) that opens `__Record.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
+| `Transcribe.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Done!" dialog → closes its Terminal window. |
+| `Install.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
+| `Models.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installed"/"DEFAULT" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
+| `Record.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Recordings`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
+| `Create-App.command` | Creates `~/Applications/ASRecorder.app` (a tiny AppleScript applet) that opens `Record.command` in Terminal, so it can be started from Spotlight or a keyboard shortcut. Re-run after moving the project folder. |
 | `README.md` | User documentation (English). Keep in sync with behavior. |
 | `docs/guide/*.gif` | The picture guide in the README (steps 1-5), for non-technical users. Real windows and dialogs captured with demo data, plus captions and a pointer; installer and download output are simulated. There is no generator in the repo: when a dialog, text or file name changes, tell the user that the pictures are outdated. Never show real names, files or recordings in them. |
 | `.gitignore` | Excludes audio/video, `*.txt` transcripts and `*.bin` models. **Never commit recordings, transcripts or models.** |
 
-The leading `__` in the file names is **intentional** (sorts them to the top of the
-folder for the user). Do not rename them.
+The script names have **no** underscore prefix (an earlier `__` prefix was removed on
+request). Renaming a script means: update tests, docs and the pictures in `docs/guide/`,
+and rebuild the app with `Create-App.command` (it stores the path to `Record.command`).
 
 ## Runtime layout on the user's machine
 
@@ -42,16 +43,16 @@ folder for the user). Do not rename them.
 ├── ggml-large-v3.bin            model(s), downloaded or copied by the user
 ├── ggml-large-v3-turbo.bin
 ├── ggml-silero-v5.1.2.bin       optional VAD model (skips silence); used automatically if present
-└── default-model                one line: file name of the default model (written by __Models.command)
+└── default-model                one line: file name of the default model (written by Models.command)
 ```
 
-Model selection precedence in `__Transcribe.command`:
+Model selection precedence in `Transcribe.command`:
 `WHISPER_MODEL` env var → file name in `~/whisper/default-model` → `ggml-large-v3.bin`.
 `WHISPER_VAD_MODEL` overrides the VAD path. The model itself is **never** part of
 the repo (about 3 GB) and the installer deliberately does not download it: the
 user copies it from another Mac. Keep it that way.
 
-## How `__Transcribe.command` works
+## How `Transcribe.command` works
 
 Flow, top to bottom:
 
@@ -98,10 +99,10 @@ Flow, top to bottom:
 - **bash 3.2:** macOS ships `/bin/bash` 3.2. No associative arrays, no `mapfile`,
   no `${var,,}`; `source <(...)` is unreliable, use `eval "$(...)"`. Always run
   `bash -n` after edits.
-- **Shared copies:** keep `__Transcribe.command` independent of other files in
+- **Shared copies:** keep `Transcribe.command` independent of other files in
   the repo. Do not reintroduce a dependency on a separate script.
 
-## How `__Models.command` works
+## How `Models.command` works
 
 - Model list: `https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main?expand=true`
   (JSON with `path`, real `size`, `lastCommit.date`), parsed with JXA, filtered to
@@ -114,9 +115,9 @@ Flow, top to bottom:
 - Downloads go to `<name>.part` with `curl -C -` (resumable), the size is verified
   against the API, then the file is renamed. Setting the default writes the file
   name into `~/whisper/default-model`. The script does **not** overwrite
-  `__Transcribe.command` (a deliberate choice, so shared copies stay clean).
+  `Transcribe.command` (a deliberate choice, so shared copies stay clean).
 
-## How `__Record.command` works
+## How `Record.command` works
 
 Goal: one click to record both sides of a meeting **without BlackHole/Loopback**,
 and keep recording when the screen turns off or the Mac is locked.
@@ -192,7 +193,7 @@ and keep recording when the screen turns off or the Mac is locked.
   (`display dialog` allows at most three buttons). Delete moves the recording (and
   a kept raw folder) to the **Trash** with `/usr/bin/trash`, never `rm`.
 - The finished-dialog offers **Transcribe**, which calls
-  `__Transcribe.command "<file>"` (it accepts the file as `$1`, skipping the
+  `Transcribe.command "<file>"` (it accepts the file as `$1`, skipping the
   file picker; otherwise its picker starts in `$RECORDINGS_DIR` → `~/Recordings`
   → the script's folder).
 - **Proof that it records:** status line, menu item and final check show what is
@@ -256,11 +257,11 @@ and keep recording when the screen turns off or the Mac is locked.
   start dialog (removed on request so the app records on launch); the Terminal
   window shows a red reminder to tell the participants. Keep that reminder.
 
-## How `__Create-App.command` works
+## How `Create-App.command` works
 
 Spotlight/Siri cannot open `.command` files in Terminal directly (error: "Siri is
 not allowed to open documents in Terminal"). The script builds one applet
-with `osacompile`, `ASRecorder.app`, whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/__Record.command'"`.
+with `osacompile`, `ASRecorder.app`, whose AppleScript runs `tell application "Terminal" to do script "exec '<path>/Record.command'"`.
 **One window only:** if Terminal is not running yet, launching it creates an empty
 default window, and a plain `do script` would add a second one. The applet checks
 `is running` first and, on a fresh launch, runs the command `in window 1`. Do not
@@ -272,7 +273,7 @@ permissions (Screen Recording, Microphone) stay with **Terminal**, because the
 script still runs inside it. The keyboard shortcut is set up by the user in the
 Shortcuts app (action "Open App"); it cannot be scripted from here.
 
-## How `__Install.command` works
+## How `Install.command` works
 
 Checks for Homebrew (does not auto-install it; prints the official command in red
 instead), runs `brew install ffmpeg whisper-cpp`, creates `~/whisper`, opens it in
@@ -288,7 +289,7 @@ optional Silero VAD file.
   (English), commit, push. Commit messages end with the attribution line the
   harness asks for.
 - Everything is **English** (see above). Names: the app is `ASRecorder.app`, the
-  scripts `__Record`, `__Transcribe`, `__Models`, `__Install`, `__Create-App`;
+  scripts `Record`, `Transcribe`, `Models`, `Install`, `Create-App`;
   recordings go to `~/Recordings` (`RECORDINGS_DIR`).
 - Transcription languages: Automatic (preselected, first entry of `langs`), English,
   German, Polish. Adding one = entry in `langs` + a `case` branch.
@@ -342,9 +343,9 @@ That list is the single place for it; do not keep a second one here.
 Real recordings and models live on the user's machine, so test with scratch files
 and **never overwrite the user's `.txt` transcripts**.
 
-- **Syntax:** `bash -n __Transcribe.command` (and the others).
+- **Syntax:** `bash -n Transcribe.command` (and the others).
 - **Functions in isolation:** extract with `sed` and `eval`, for example
-  `eval "$(sed -n '/^transcribe() {/,/^}/p' __Transcribe.command)"`, after
+  `eval "$(sed -n '/^transcribe() {/,/^}/p' Transcribe.command)"`, after
   setting `MODEL`, `VAD_MODEL` and `PATH`. Use a copy of a short recording or a
   clip cut with `ffmpeg -ss <start> -t <seconds>` in a scratch directory.
 - **Settings window without clicking:** a copy of the JXA code with
@@ -364,20 +365,20 @@ full double-click run on a clean machine):
 
 - Single-file transcription app, file dialog starting in ~/Recordings (or $RECORDINGS_DIR)
 - Single settings window: language (Automatic default; English, German, Polish), model, timestamps
-- `__Install.command` with a prominent red model warning
-- `__Models.command` with live list, descriptions, download and default handling
+- `Install.command` with a prominent red model warning
+- `Models.command` with live list, descriptions, download and default handling
 - Optional Silero VAD, used automatically when present
 - Timestamps, progress bar with ETA, auto-closing Terminal window, English README
-- `__Record.command`: records microphone (always the built-in one) + Mac audio, stop via menu bar item; confirmed working by the user on their Mac with Bluetooth headphones connected. Still untested: macOS versions older than 15 and Macs without a built-in microphone (fallback path)
+- `Record.command`: records microphone (always the built-in one) + Mac audio, stop via menu bar item; confirmed working by the user on their Mac with Bluetooth headphones connected. Still untested: macOS versions older than 15 and Macs without a built-in microphone (fallback path)
 
 Not verified end to end:
 
 - A full double-click run on a second, clean Mac (install script → model copy → transcription)
-- A real download through `__Models.command` (listing and parsing were tested; the download path was not run)
+- A real download through `Models.command` (listing and parsing were tested; the download path was not run)
 
 ## Ideas that came up but are not built
 
 - Timestamps per minute instead of per whisper segment
 - Speaker separation (diarization): discussed, user decided it is not needed; whisper.cpp only offers stereo `--diarize` and English-only `-tdrz`, real diarization would need pyannote or similar
 - SRT/VTT export as an option
-- Letting `__Install.command` also offer the Silero VAD download
+- Letting `Install.command` also offer the Silero VAD download

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# __Record.command – record a meeting: microphone + the sound of the Mac (Zoom, Teams, Slack ...).
+# Record.command – record a meeting: microphone + the sound of the Mac (Zoom, Teams, Slack ...).
 # Start it (double-click, Spotlight ...): recording begins immediately. Stop it with the
 # red REC item in the menu bar. Result: one .m4a in ~/Recordings,
-# which you can transcribe directly with __Transcribe.command.
+# which you can transcribe directly with Transcribe.command.
 #
 # No BlackHole needed: the sound of the Mac is captured directly with Core Audio,
 # and so is the microphone (always the built-in one). It keeps running
@@ -958,7 +958,7 @@ on run argv
   display dialog msg buttons btns default button defaultBtn with title "Record"
 end run
 APPLESCRIPT
-CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transcribe.command" ]] && CAN_TRANSCRIBE=1
+CAN_TRANSCRIBE=0; [[ -x "$HERE/Transcribe.command" ]] && CAN_TRANSCRIBE=1
 ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}The final dialog could not be shown. The recording is saved.${RESET}"
 if [[ "$ANSWER" == *"Delete"* ]]; then
   # Move to the Trash instead of deleting for good, in case of a wrong click
@@ -978,7 +978,7 @@ if [[ "$ANSWER" == *"Delete"* ]]; then
   exit 0
 fi
 if [[ "$ANSWER" == *"Transcribe"* ]]; then
-  "$HERE/__Transcribe.command" "$OUT"
+  "$HERE/Transcribe.command" "$OUT"
   exit $?
 fi
 [[ -z "$WARN" && -n "$ANSWER" ]] && close_window   # with a warning the window stays open

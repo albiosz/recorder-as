@@ -1,6 +1,6 @@
-# __Models.command with a fake internet (curl).
+# Models.command with a fake internet (curl).
 prepare() {
-  install_script __Models.command
+  install_script Models.command
   export STUB_PICK="ggml-small.bin  ·  1 MB  ·  Description  ·  2026-01-01"
   export STUB_SERVE_BYTES=1000
   stub curl <<'STUB'
@@ -15,7 +15,7 @@ else
 fi
 STUB
 }
-run_app() { mkdir -p "$SANDBOX/cwd"; ( cd "$SANDBOX/cwd" && /bin/bash "$APP/__Models.command" ) > "$SANDBOX/out" 2>&1; }
+run_app() { mkdir -p "$SANDBOX/cwd"; ( cd "$SANDBOX/cwd" && /bin/bash "$APP/Models.command" ) > "$SANDBOX/out" 2>&1; }
 
 test_download_works_on_a_mac_without_model_folder() {
   prepare; run_app || fail "$(cat "$SANDBOX/out")"
@@ -42,7 +42,7 @@ test_installed_model_is_not_downloaded_again() {
   assert_no_file "$CALLS/downloads"
 }
 test_model_descriptions() {
-  load_function __Models.command describe
+  load_function Models.command describe
   assert_contains "$(describe ggml-large-v3-turbo.bin)" "best balance"
   assert_contains "$(describe ggml-small.en-q5_1.bin)" "English only"
   assert_contains "$(describe ggml-small.en-q5_1.bin)" "compressed"

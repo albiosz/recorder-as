@@ -1,6 +1,6 @@
-# __Transcribe.command with a fake whisper and answered dialogs.
+# Transcribe.command with a fake whisper and answered dialogs.
 prepare() {
-  install_script __Transcribe.command
+  install_script Transcribe.command
   mkdir -p "$HOME/whisper" "$HOME/Recordings"
   : > "$HOME/whisper/ggml-large-v3.bin"
   : > "$HOME/whisper/ggml-large-v3-turbo.bin"
@@ -19,7 +19,7 @@ if [[ $fmt == vtt ]]; then printf 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n Hel
 else printf ' Hello world.\n' > "$out.txt"; fi
 STUB
 }
-run_app() { LC_ALL=C /bin/bash "$APP/__Transcribe.command" "$@" > "$SANDBOX/out" 2>&1; }
+run_app() { LC_ALL=C /bin/bash "$APP/Transcribe.command" "$@" > "$SANDBOX/out" 2>&1; }
 arg_after() { awk -v f="$1" 'found{print; exit} $0==f{found=1}' "$CALLS/whisper_args"; }
 transcript() { cat "${INPUT%.*}.txt"; }
 
@@ -88,16 +88,16 @@ test_progress_bar_is_ascii_and_capped() {
   local out; out="$(cat "$SANDBOX/out")"
   assert_contains "$out" "[##########..........] 50%"
   assert_contains "$out" "[####################] 100%"
-  load_function __Transcribe.command progress_bar
+  load_function Transcribe.command progress_bar
   assert_eq "$(progress_bar 0)" "[....................]"
 }
 test_automatic_is_preselected_and_polish_is_offered() {
   # The first entry of the list is preselected (nothing else preselects)
-  local src; src="$(cat "$REPO/__Transcribe.command")"
+  local src; src="$(cat "$REPO/Transcribe.command")"
   assert_contains "$src" 'var langs = ["Automatic", "English", "German", "Polish"];'
   assert_not_contains "$src" "langPop.selectItem"
 }
 test_time_format() {
-  load_function __Transcribe.command fmt_time
+  load_function Transcribe.command fmt_time
   assert_eq "$(fmt_time 35)" "35 s"; assert_eq "$(fmt_time 252)" "4 min 12 s"; assert_eq "$(fmt_time 3900)" "1 h 05 min"
 }

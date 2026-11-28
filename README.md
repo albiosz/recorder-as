@@ -42,14 +42,14 @@ for a copy you got from someone you trust.
 
 ### Step 1: Install the tools
 
-Double-click **`__Install.command`** and wait. A red message saying that the model
+Double-click **`Install.command`** and wait. A red message saying that the model
 is missing is normal at this point. When it is done, press Enter.
 
 ![Step 1: install the tools](docs/guide/1-install.gif)
 
 ### Step 2: Get a model
 
-The model is what turns speech into text. Double-click **`__Models.command`**,
+The model is what turns speech into text. Double-click **`Models.command`**,
 click `ggml-large-v3-turbo.bin` (a good balance of speed and accuracy), then
 **OK**, **Download** and **Set as default**.
 
@@ -57,7 +57,7 @@ click `ggml-large-v3-turbo.bin` (a good balance of speed and accuracy), then
 
 ### Step 3: Create the app
 
-Double-click **`__Create-App.command`** once. From now on, Cmd+Space → `ASR` →
+Double-click **`Create-App.command`** once. From now on, Cmd+Space → `ASR` →
 Enter starts a recording.
 
 ![Step 3: create the app](docs/guide/3-create-app.gif)
@@ -76,7 +76,7 @@ Terminal): allow them. For a first try, play a video and say something.
 ### Step 5: Transcribe
 
 After a recording, **Transcribe** takes you straight to the settings. For any
-other audio or video file, double-click **`__Transcribe.command`**, choose the
+other audio or video file, double-click **`Transcribe.command`**, choose the
 file and click **Start**. The text file is saved next to the recording.
 
 ![Step 5: transcribe a file](docs/guide/5-transcribe.gif)
@@ -104,7 +104,7 @@ Or use **Code → Download ZIP** on GitHub and unzip it.
 
 ### 2. Install the tools
 
-Double-click **`__Install.command`** (or run `./__Install.command` in Terminal).
+Double-click **`Install.command`** (or run `./Install.command` in Terminal).
 
 It installs `ffmpeg` and `whisper-cpp` via Homebrew and creates the folder
 `~/whisper`. It does **not** download the model.
@@ -154,24 +154,24 @@ If the file exists, it is used automatically. The terminal then shows
 └── ggml-silero-v5.1.2.bin     ← optional
 ```
 
-Run `__Install.command` once more at the end: it checks whether the model is
+Run `Install.command` once more at the end: it checks whether the model is
 in the right place and reports it in red if not.
 
 ## Usage
 
-1. Double-click **`__Transcribe.command`**
+1. Double-click **`Transcribe.command`**
 2. Choose a recording (the file dialog opens in `~/Recordings`, or in the script's folder if that does not exist)
 3. In **one settings window**, choose the language (**Automatic** is preselected; or English, German, Polish) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Start**
 4. Watch the progress in the Terminal window: a progress bar with percentage, elapsed time and an estimate of the remaining time. Wait until "Done!" appears. The Terminal window closes itself afterwards.
 
 If something goes wrong, the Terminal window stays open and shows the error.
 
-`__Transcribe.command` is self-contained. You can copy it on its own to any
+`Transcribe.command` is self-contained. You can copy it on its own to any
 location, as long as the tools and the model are installed.
 
 ## Recording meetings (Zoom, Teams, Slack, ...)
 
-Double-click **`__Record.command`** (or start it from Spotlight, see below). The
+Double-click **`Record.command`** (or start it from Spotlight, see below). The
 recording **starts immediately**, there is no start dialog. Hold your meeting, then
 click the red **● REC** item in the menu bar and choose **Stop recording**
 (or press Ctrl+C in the Terminal). No window stays on your screen while you
@@ -223,24 +223,24 @@ it to the Trash (**Delete**).
 
 Spotlight and Siri are not allowed to open `.command` files in Terminal
 (macOS says "Siri is not allowed to open documents in Terminal"). Run
-**`__Create-App.command`** once. It creates a small starter app,
-`~/Applications/ASRecorder.app`, that opens `__Record.command` in Terminal.
+**`Create-App.command`** once. It creates a small starter app,
+`~/Applications/ASRecorder.app`, that opens `Record.command` in Terminal.
 
 - Press **Cmd+Space**, type `ASR`, press Enter.
 - The first time, macOS asks whether the app may control Terminal. Allow it.
 - **Keyboard shortcut:** open the Shortcuts app, create a shortcut with the action
   "Open App" → ASRecorder, and add a keyboard shortcut in its details.
-- If you move the project folder, run `__Create-App.command` again (the app
+- If you move the project folder, run `Create-App.command` again (the app
   points to the script in the folder they were created from).
 
 ## Updating or switching models
 
-Double-click **`__Models.command`**. It asks Hugging Face for the current list of
+Double-click **`Models.command`**. It asks Hugging Face for the current list of
 whisper.cpp models (newest first), shows size, a short description (speed vs. accuracy, derived from the model name) and date, and marks what you
 already have and what is the current default. Pick a model and it will:
 
 1. download it to `~/whisper` (after asking, the files can be up to 3 GB; an interrupted download resumes on the next run),
-2. optionally set it as the new default for `__Transcribe.command`.
+2. optionally set it as the new default for `Transcribe.command`.
 
 The default is stored in the text file `~/whisper/default-model` (just the file
 name). Without that file, `ggml-large-v3.bin` is used. To update the program
@@ -340,7 +340,7 @@ fallback capture method.
 
 ### Transcription
 
-17. Double-click `__Transcribe.command`.
+17. Double-click `Transcribe.command`.
     → The file dialog opens in `~/Recordings`. One settings window: **Automatic**
     preselected, default model preselected, all downloaded models listed,
     timestamps ticked.
@@ -354,13 +354,13 @@ fallback capture method.
 
 ### Models, installation and starter app
 
-19. Run `__Models.command`, download a small model and set it as default.
-    → The list loads, the download finishes, `__Transcribe.command` preselects
+19. Run `Models.command`, download a small model and set it as default.
+    → The list loads, the download finishes, `Transcribe.command` preselects
     it. Set your old default back afterwards.
-20. Run `__Create-App.command`.
+20. Run `Create-App.command`.
     → Cmd+Space finds **ASRecorder**; your keyboard shortcut still
     starts the recording; with Terminal already open you get one new window.
-21. On a second or freshly set up Mac: `__Install.command`, copy the model,
+21. On a second or freshly set up Mac: `Install.command`, copy the model,
     record and transcribe once.
     → The permission prompts (system audio, microphone, controlling Terminal)
     appear, and everything works after allowing them.

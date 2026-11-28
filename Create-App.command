@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# __Create-App.command – creates a small starter app, "ASRecorder", so that you can
+# Create-App.command – creates a small starter app, "ASRecorder", so that you can
 # start a recording with Spotlight (Cmd+Space) or a keyboard shortcut.
 #
 # Why it is needed: Spotlight/Siri may not open .command files in Terminal directly
 # ("Siri is not allowed to open documents in Terminal"). An app may do that,
 # after you have allowed it once to control Terminal.
 #
-# The app points to __Record.command in THIS folder. If you move the folder,
+# The app points to Record.command in THIS folder. If you move the folder,
 # just start this file again.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TARGET="$HERE/__Record.command"
+TARGET="$HERE/Record.command"
 APP_DIR="${APPS_DIR:-$HOME/Applications}"
 
 if [[ ! -f "$TARGET" ]]; then
-  echo "__Record.command not found in $HERE" >&2
+  echo "Record.command not found in $HERE" >&2
   read -r -p "Press Enter to quit ..."
   exit 1
 fi

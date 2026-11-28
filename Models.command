@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# __Models.command – list Whisper models, install them and set the default.
+# Models.command – list Whisper models, install them and set the default.
 # Double-click: shows all models of https://huggingface.co/ggerganov/whisper.cpp,
 # downloads the chosen one to ~/whisper and remembers it as the default for
-# __Transcribe.command (file ~/whisper/default-model).
+# Transcribe.command (file ~/whisper/default-model).
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 MY_TTY="$(tty)"
