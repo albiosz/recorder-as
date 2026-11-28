@@ -28,7 +28,7 @@ close_window() {
 }
 fail() {
   echo "${RED}$1${RESET}" >&2
-  osascript -e 'display dialog "Das hat nicht geklappt. Die Fehlermeldung steht im Terminal-Fenster." buttons {"OK"} default button "OK" with icon stop' >/dev/null 2>&1
+  osascript -e 'display dialog "That did not work. The error message is in the Terminal window." buttons {"OK"} default button "OK" with icon stop' >/dev/null 2>&1
   exit 1
 }
 
@@ -128,12 +128,12 @@ final class Track: TrackLike {
                 AVNumberOfChannelsKey: ch,
                 AVEncoderBitRateKey: 64000 * ch,
             ]
-            guard let w = try? AVAssetWriter(outputURL: url, fileType: .m4a) else { log("Kann \(url.path) nicht anlegen"); return }
+            guard let w = try? AVAssetWriter(outputURL: url, fileType: .m4a) else { log("Cannot create \(url.path)"); return }
             w.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)   // auch bei Absturz lesbar
             let inp = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
             inp.expectsMediaDataInRealTime = true
             w.add(inp)
-            guard w.startWriting() else { log("Schreiben startet nicht: \(String(describing: w.error))"); return }
+            guard w.startWriting() else { log("Writing does not start: \(String(describing: w.error))"); return }
             w.startSession(atSourceTime: sb.presentationTimeStamp)
             writer = w; input = inp
         }
@@ -182,18 +182,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
         if restartingFlag || stoppingFlag || Date().timeIntervalSince(lastRestartEnd) < 5 { flag.unlock(); return }
         restartingFlag = true
         flag.unlock()
-        log("Aufnahme-Stream wird neu gestartet (\(reason))")
+        log("Restarting the capture stream (\(reason))")
         Task {
             try? await stream?.stopCapture()
             stream = nil
             while !isStopping {
                 do {
                     try await start()
-                    log("Aufnahme-Stream läuft wieder")
+                    log("Capture stream is running again")
                     if isStopping { try? await stream?.stopCapture() }
                     break
                 } catch {
-                    log("Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                    log("Restart not possible yet (\(error.localizedDescription)), retrying in 3 s")
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                 }
             }
@@ -203,7 +203,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
 
     func start() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first else { throw NSError(domain: "rec", code: 1, userInfo: [NSLocalizedDescriptionKey: "Kein Bildschirm gefunden"]) }
+        guard let display = content.displays.first else { throw NSError(domain: "rec", code: 1, userInfo: [NSLocalizedDescriptionKey: "No display found"]) }
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
         let cfg = SCStreamConfiguration()
         cfg.width = 2; cfg.height = 2                      // wir brauchen kein Bild
@@ -219,9 +219,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
             .devices.first { $0.transportType == 0x626C746E }
         if let mic = builtIn {
             cfg.microphoneCaptureDeviceID = mic.uniqueID
-            log("Aufnahme-Mikrofon: \(mic.localizedName) (eingebaut)")
+            log("Microphone: \(mic.localizedName) (built-in)")
         } else {
-            log("Kein eingebautes Mikrofon gefunden, nehme das Standard-Mikrofon.")
+            log("No built-in microphone found, using the default microphone.")
         }
         let s = SCStream(filter: filter, configuration: cfg, delegate: self)
         let q = DispatchQueue(label: "audio")
@@ -249,8 +249,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, Engine {
         }
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        log("Aufnahme-Stream gestoppt: \(error.localizedDescription)")
-        DispatchQueue.main.async { self.restart("Stream gestoppt") }
+        log("Capture stream stopped: \(error.localizedDescription)")
+        DispatchQueue.main.async { self.restart("stream stopped") }
     }
 }
 
@@ -272,7 +272,7 @@ final class PCMTrack: TrackLike {
     private var framesWritten: Int64 = 0
     private var dropped = 0
 
-    init(url: URL, label: String) { self.url = url; queue = DispatchQueue(label: "schreiben-\(label)") }
+    init(url: URL, label: String) { self.url = url; queue = DispatchQueue(label: "write-\(label)") }
 
     func takePeak() -> Float { lock.lock(); defer { lock.unlock() }; let p = peakValue; peakValue = 0; return p }
     var received: Bool { lock.lock(); defer { lock.unlock() }; return buffers > 0 }
@@ -348,14 +348,14 @@ final class PCMTrack: TrackLike {
                 }
                 framesWritten += deficit
                 lock.lock(); written += Double(deficit) / sr; lock.unlock()
-                log("\(url.lastPathComponent): \(String(format: "%.1f", Double(deficit) / sr)) s Lücke mit Stille gefüllt")
+                log("\(url.lastPathComponent): \(String(format: "%.1f", Double(deficit) / sr)) s gap filled with silence")
             }
             try f.write(from: out)
             framesWritten += Int64(out.frameLength)
             lock.lock(); written += Double(out.frameLength) / out.format.sampleRate; lock.unlock()
         } catch {
             lock.lock(); dropped += 1; lock.unlock()
-            log("Schreibfehler (\(url.lastPathComponent)): \(error.localizedDescription)")
+            log("Write error (\(url.lastPathComponent)): \(error.localizedDescription)")
         }
     }
 
@@ -393,8 +393,8 @@ final class HALEngine: Engine {
     private var tapRate = Float64(0)
     private var micDev = AudioDeviceID(kAudioObjectUnknown)
     private var micProc: AudioDeviceIOProcID?
-    private let keepQueue = DispatchQueue(label: "core-audio-stille")
-    private let micQueue = DispatchQueue(label: "core-audio-mikro")
+    private let keepQueue = DispatchQueue(label: "core-audio-silence")
+    private let micQueue = DispatchQueue(label: "core-audio-mic")
     private let ioQueue = DispatchQueue(label: "core-audio-io")
     private let flag = NSLock()
     private var restartingFlag = false
@@ -421,24 +421,24 @@ final class HALEngine: Engine {
         desc.uuid = UUID()
         desc.muteBehavior = .unmuted
         desc.isPrivate = true
-        desc.name = "Meeting-Aufnahme"
+        desc.name = "Meeting recording"
         var tap = AudioObjectID(kAudioObjectUnknown)
         var err = AudioHardwareCreateProcessTap(desc, &tap)
-        guard err == noErr else { throw fail("Ton des Macs nicht abgreifbar (Fehler \(err))") }
+        guard err == noErr else { throw fail("Cannot capture the Mac audio (error \(err))") }
         tapID = tap
 
         var asbd = AudioStreamBasicDescription()
         err = audioProp(tap, kAudioTapPropertyFormat, &asbd)
-        guard err == noErr else { stopTap(); throw fail("Format des Mac-Tons unbekannt (Fehler \(err))") }
+        guard err == noErr else { stopTap(); throw fail("Unknown Mac audio format (error \(err))") }
 
         var outDev = AudioObjectID(kAudioObjectUnknown)
         err = audioProp(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, &outDev)
         var uidRef: Unmanaged<CFString>?
         guard err == noErr, audioProp(outDev, kAudioDevicePropertyDeviceUID, &uidRef) == noErr, let outUID = uidRef?.takeRetainedValue() as String? else {
-            stopTap(); throw fail("Kein Ausgabegerät gefunden")
+            stopTap(); throw fail("No output device found")
         }
         let dict: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Meeting-Aufnahme-Tap",
+            kAudioAggregateDeviceNameKey: "Meeting recording tap",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outUID,
             kAudioAggregateDeviceIsPrivateKey: true,
@@ -449,15 +449,15 @@ final class HALEngine: Engine {
         ]
         var agg = AudioObjectID(kAudioObjectUnknown)
         err = AudioHardwareCreateAggregateDevice(dict as CFDictionary, &agg)
-        guard err == noErr else { stopTap(); throw fail("Aufnahme-Gerät nicht erstellbar (Fehler \(err))") }
+        guard err == noErr else { stopTap(); throw fail("Cannot create the capture device (error \(err))") }
         aggID = agg
 
         // Die Daten kommen im Takt des Ausgabegeräts (Kopfhörer oft 44,1 oder 16 kHz),
         // auch wenn der Tap selbst 48 kHz meldet. Falsche Rate = verzerrter, löchriger Ton.
         var rate = Float64(0)
         if audioProp(agg, kAudioDevicePropertyNominalSampleRate, &rate) == noErr && rate > 0 { asbd.mSampleRate = rate }
-        guard let fmt = AVAudioFormat(streamDescription: &asbd) else { stopTap(); throw fail("Format des Mac-Tons nicht nutzbar") }
-        log("Mac-Ton-Format: \(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) Kanal/Kanäle")
+        guard let fmt = AVAudioFormat(streamDescription: &asbd) else { stopTap(); throw fail("Mac audio format cannot be used") }
+        log("Mac audio format: \(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) channel(s)")
         tapRate = outputRate(outDev)
 
         var proc: AudioDeviceIOProcID?
@@ -475,10 +475,10 @@ final class HALEngine: Engine {
             guard let copy = copied else { return }
             self.sys.append(copy)
         }
-        guard err == noErr, let p = proc else { stopTap(); throw fail("Aufnahme konnte nicht gestartet werden (Fehler \(err))") }
+        guard err == noErr, let p = proc else { stopTap(); throw fail("Could not start the capture (error \(err))") }
         procID = p
         err = AudioDeviceStart(agg, p)
-        guard err == noErr else { stopTap(); throw fail("Aufnahme-Gerät startet nicht (Fehler \(err))") }
+        guard err == noErr else { stopTap(); throw fail("Capture device does not start (error \(err))") }
     }
 
     private func stopTap() {
@@ -502,16 +502,16 @@ final class HALEngine: Engine {
     // Stille zu unterscheiden). Wir schreiben deshalb Nullen auf das Ausgabegerät.
     private func startKeepAlive() throws {
         let dev = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-        guard dev != kAudioObjectUnknown else { throw fail("Kein Ausgabegerät gefunden") }
+        guard dev != kAudioObjectUnknown else { throw fail("No output device found") }
         var proc: AudioDeviceIOProcID?
         var err = AudioDeviceCreateIOProcIDWithBlock(&proc, dev, keepQueue) { _, _, _, outData, _ in
             for b in UnsafeMutableAudioBufferListPointer(outData) {
                 if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) }
             }
         }
-        guard err == noErr, let p = proc else { throw fail("Stiller Ton nicht möglich (Fehler \(err))") }
+        guard err == noErr, let p = proc else { throw fail("Cannot play silence (error \(err))") }
         err = AudioDeviceStart(dev, p)
-        guard err == noErr else { AudioDeviceDestroyIOProcID(dev, p); throw fail("Ausgabegerät startet nicht (Fehler \(err))") }
+        guard err == noErr else { AudioDeviceDestroyIOProcID(dev, p); throw fail("Output device does not start (error \(err))") }
         keepDev = dev; keepProc = p
     }
 
@@ -532,30 +532,30 @@ final class HALEngine: Engine {
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         let st = withUnsafeMutablePointer(to: &cf) { AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, UInt32(MemoryLayout<CFString>.size), $0, &size, &dev) }
-        if st == noErr && dev != kAudioObjectUnknown { log("Aufnahme-Mikrofon: \(found?.localizedName ?? uid) (eingebaut)"); return dev }
+        if st == noErr && dev != kAudioObjectUnknown { log("Microphone: \(found?.localizedName ?? uid) (built-in)"); return dev }
         return nil
     }
 
     private func startMic() throws {
         var dev = builtInMicDevice() ?? AudioDeviceID(kAudioObjectUnknown)
         if dev == kAudioObjectUnknown {
-            log("Kein eingebautes Mikrofon gefunden, nehme das Standard-Mikrofon.")
+            log("No built-in microphone found, using the default microphone.")
             dev = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
         }
-        guard dev != kAudioObjectUnknown else { throw fail("Kein Mikrofon verfügbar") }
+        guard dev != kAudioObjectUnknown else { throw fail("No microphone available") }
         var asbd = AudioStreamBasicDescription()
         var err = audioProp(dev, kAudioDevicePropertyStreamFormat, &asbd, scope: kAudioObjectPropertyScopeInput)
-        guard err == noErr, let fmt = AVAudioFormat(streamDescription: &asbd) else { throw fail("Mikrofon-Format unbekannt (Fehler \(err))") }
-        log("Mikrofon-Format: \(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) Kanal/Kanäle")
+        guard err == noErr, let fmt = AVAudioFormat(streamDescription: &asbd) else { throw fail("Unknown microphone format (error \(err))") }
+        log("Microphone format: \(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) channel(s)")
         var proc: AudioDeviceIOProcID?
         err = AudioDeviceCreateIOProcIDWithBlock(&proc, dev, micQueue) { [weak self] _, inData, _, _, _ in
             guard let view = AVAudioPCMBuffer(pcmFormat: fmt, bufferListNoCopy: inData, deallocator: nil),
                   let copy = copyBuffer(view) else { return }
             self?.mic.append(copy)
         }
-        guard err == noErr, let p = proc else { throw fail("Mikrofon nicht nutzbar (Fehler \(err))") }
+        guard err == noErr, let p = proc else { throw fail("Cannot use the microphone (error \(err))") }
         err = AudioDeviceStart(dev, p)
-        guard err == noErr else { AudioDeviceDestroyIOProcID(dev, p); throw fail("Mikrofon startet nicht (Fehler \(err))") }
+        guard err == noErr else { AudioDeviceDestroyIOProcID(dev, p); throw fail("Microphone does not start (error \(err))") }
         micDev = dev; micProc = p
     }
 
@@ -575,9 +575,9 @@ final class HALEngine: Engine {
     func checkDevices() {
         let out = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
         if keepDev != kAudioObjectUnknown && out != kAudioObjectUnknown && out != keepDev {
-            restartParts("anderes Ausgabegerät", sys: true, mic: false, force: true)
+            restartParts("output device changed", sys: true, mic: false, force: true)
         } else if keepDev != kAudioObjectUnknown && out == keepDev && tapRate > 0 && outputRate(out) != tapRate {
-            restartParts("andere Abtastrate", sys: true, mic: false, force: true)
+            restartParts("sample rate changed", sys: true, mic: false, force: true)
         }
     }
 
@@ -591,16 +591,16 @@ final class HALEngine: Engine {
         if restartingFlag || stoppingFlag || (!force && Date().timeIntervalSince(lastRestartEnd) < 5) { flag.unlock(); return }
         restartingFlag = true
         flag.unlock()
-        let parts = (doSys ? "Mac-Ton " : "") + (doMic ? "Mikrofon" : "")
-        log("Neustart: \(parts) (\(reason))")
+        let parts = (doSys ? "Mac audio " : "") + (doMic ? "microphone" : "")
+        log("Restart: \(parts) (\(reason))")
         Task {
             if doSys {
                 stopTap(); stopKeepAlive()
                 while !isStopping {
-                    do { try startKeepAlive(); try startTap(); log("Mac-Ton läuft wieder"); break }
+                    do { try startKeepAlive(); try startTap(); log("Mac audio is running again"); break }
                     catch {
                         stopTap(); stopKeepAlive()
-                        log("Mac-Ton-Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                        log("Cannot restart Mac audio yet (\(error.localizedDescription)), retrying in 3 s")
                         try? await Task.sleep(nanoseconds: 3_000_000_000)
                     }
                 }
@@ -608,10 +608,10 @@ final class HALEngine: Engine {
             if doMic {
                 stopMic()
                 while !isStopping {
-                    do { try startMic(); log("Mikrofon läuft wieder"); break }
+                    do { try startMic(); log("Microphone is running again"); break }
                     catch {
                         stopMic()
-                        log("Mikrofon-Neustart noch nicht möglich (\(error.localizedDescription)), neuer Versuch in 3 s")
+                        log("Cannot restart the microphone yet (\(error.localizedDescription)), retrying in 3 s")
                         try? await Task.sleep(nanoseconds: 3_000_000_000)
                     }
                 }
@@ -633,11 +633,11 @@ final class HALEngine: Engine {
     }
 }
 
-guard CommandLine.arguments.count >= 3 else { log("Aufruf: aufnehmen <system.aac> <mikro.aac>"); exit(2) }
+guard CommandLine.arguments.count >= 3 else { log("Usage: aufnehmen <system.aac> <mic.aac>"); exit(2) }
 let sysURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let micURL = URL(fileURLWithPath: CommandLine.arguments[2])
 // Bevorzugt Core Audio (unabhängig vom Bildschirm); ScreenCaptureKit nur als Ersatz
-let halSys = PCMTrack(url: sysURL, label: "mac"), halMic = PCMTrack(url: micURL, label: "mikro")
+let halSys = PCMTrack(url: sysURL, label: "mac"), halMic = PCMTrack(url: micURL, label: "mic")
 var sysTrack: TrackLike = halSys
 var micTrack: TrackLike = halMic
 var engine: Engine = HALEngine(sys: halSys, mic: halMic)
@@ -659,7 +659,7 @@ for sig in [SIGINT, SIGTERM] {
     src.setEventHandler {
         Task {
             await engine.stop()
-            log("Aufnahme sauber beendet")
+            log("Recording finished cleanly")
             print("")
             exit(0)
         }
@@ -671,23 +671,23 @@ for sig in [SIGINT, SIGTERM] {
 Task {
     // Mikrofon-Berechtigung prüfen (und bei Bedarf anfragen), damit ein Fehler sichtbar wird
     let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
-    let names: [AVAuthorizationStatus: String] = [.notDetermined: "noch nicht gefragt", .restricted: "eingeschränkt", .denied: "VERWEIGERT", .authorized: "erlaubt"]
-    log("Mikrofon-Berechtigung: \(names[micAuth] ?? "?")")
+    let names: [AVAuthorizationStatus: String] = [.notDetermined: "not asked yet", .restricted: "restricted", .denied: "DENIED", .authorized: "allowed"]
+    log("Microphone permission: \(names[micAuth] ?? "?")")
     if micAuth == .notDetermined {
         let ok = await AVCaptureDevice.requestAccess(for: .audio)
-        log("Mikrofon-Berechtigung nach Anfrage: \(ok ? "erlaubt" : "VERWEIGERT")")
+        log("Microphone permission after asking: \(ok ? "allowed" : "DENIED")")
     }
-    log("Standard-Mikrofon: \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "KEINS GEFUNDEN")")
+    log("Default microphone: \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "NONE FOUND")")
     var started = false
     if ProcessInfo.processInfo.environment["AUFNEHMEN_ENGINE"] != "sck" {
-        do { try await engine.start(); started = true; log("Aufnahme-Weg: Core Audio (läuft auch bei ausgeschaltetem Bildschirm)") }
+        do { try await engine.start(); started = true; log("Capture method: Core Audio (keeps running with the screen off)") }
         catch {
-            log("Core-Audio-Aufnahme nicht möglich: \(error.localizedDescription)")
+            log("Core Audio capture not possible: \(error.localizedDescription)")
             await engine.stop()
         }
     }
     if !started {
-        log("Aufnahme-Weg: ScreenCaptureKit (Achtung: stoppt, wenn der Bildschirm ausgeht)")
+        log("Capture method: ScreenCaptureKit (warning: stops when the screen turns off)")
         engineName = "ScreenCaptureKit"
         // Dieser Weg kann nur in .m4a schreiben (nicht in .aac)
         let s = Track(url: sysURL.deletingPathExtension().appendingPathExtension("m4a"))
@@ -697,8 +697,8 @@ Task {
         engine = rec
         do { try await rec.start() }
         catch {
-            log("Konnte die Aufnahme nicht starten: \(error.localizedDescription)")
-            log("Tipp: Systemeinstellungen > Datenschutz & Sicherheit: Terminal braucht \"Bildschirm- und Systemaudioaufnahme\" und \"Mikrofon\".")
+            log("Could not start recording: \(error.localizedDescription)")
+            log("Tip: System Settings > Privacy & Security: Terminal needs \"Screen & System Audio Recording\" and \"Microphone\".")
             exit(1)
         }
     }
@@ -709,7 +709,7 @@ final class MenuHandler: NSObject {
     @objc func stopTapped() {
         Task {
             await engine.stop()
-            log("Aufnahme sauber beendet")
+            log("Recording finished cleanly")
             print("")
             exit(0)
         }
@@ -720,11 +720,11 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 let menu = NSMenu()
-let infoItem = NSMenuItem(title: "Aufnahme läuft", action: nil, keyEquivalent: "")
+let infoItem = NSMenuItem(title: "Recording", action: nil, keyEquivalent: "")
 infoItem.isEnabled = false
 menu.addItem(infoItem)
 menu.addItem(NSMenuItem.separator())
-let stopItem = NSMenuItem(title: "Aufnahme beenden", action: #selector(MenuHandler.stopTapped), keyEquivalent: "")
+let stopItem = NSMenuItem(title: "Stop recording", action: #selector(MenuHandler.stopTapped), keyEquivalent: "")
 stopItem.target = menuHandler
 menu.addItem(stopItem)
 statusItem.menu = menu
@@ -740,11 +740,11 @@ setStatusTitle("● REC 00:00:00")
 var assertionID: IOPMAssertionID = 0
 IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                             IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                            "Meeting-Aufnahme läuft" as CFString, &assertionID)
+                            "Meeting recording" as CFString, &assertionID)
 
 // Schlafen und Aufwachen im Protokoll festhalten (zur Fehlersuche)
-NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac geht schlafen") }
-NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac ist aufgewacht") }
+NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in log("Mac is going to sleep") }
+NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in log("Mac woke up") }
 
 var lastSys = 0, lastMic = 0, stalledSys = 0, stalledMic = 0, stalled = 0
 let testRestart = ProcessInfo.processInfo.environment["AUFNEHMEN_TEST_RESTART"] != nil   // nur zum Testen
@@ -773,22 +773,22 @@ timer.setEventHandler {
         lastSys = sc; lastMic = mc
         stalled = max(stalledSys, stalledMic)
         engine.checkDevices()
-        if stalled >= 4 { engine.restart("seit \(stalled) s keine Audiodaten", sysStalled: stalledSys >= 4, micStalled: stalledMic >= 4) }
-        if testRestart && t == 8 { Task { log("TEST: Stream wird abgewürgt"); await engine.debugKill() } }
+        if stalled >= 4 { engine.restart("no audio data for \(stalled) s", sysStalled: stalledSys >= 4, micStalled: stalledMic >= 4) }
+        if testRestart && t == 8 { Task { log("TEST: stalling the capture"); await engine.debugKill() } }
         pausedNow = stalled >= 3 || engine.isRestarting
         // Wie viel Ton wirklich in den Dateien steht (nicht die Uhrzeit) und wie groß sie sind
         let wr = Int(max(sysTrack.writtenSeconds, micTrack.writtenSeconds))
         writtenText = String(format: "%02d:%02d:%02d", wr / 3600, wr % 3600 / 60, wr % 60)
         mbText = String(format: "%.1f", Double(sysTrack.fileBytes + micTrack.fileBytes) / 1_048_576)
-        setStatusTitle(pausedNow ? "● REC \(clockText) (pausiert)" : "● REC \(clockText)")
-        infoItem.title = "In Datei geschrieben: \(writtenText)  ·  \(mbText) MB"
-        if t % 5 == 0 { log("[\(clockText)] Mac-Ton: Pegel \(String(format: "%.3f", secSys)), Puffer \(sysTrack.count)  |  Mikro: Pegel \(String(format: "%.3f", secMic)), Puffer \(micTrack.count)") }
+        setStatusTitle(pausedNow ? "● REC \(clockText) (paused)" : "● REC \(clockText)")
+        infoItem.title = "Written to file: \(writtenText)  ·  \(mbText) MB"
+        if t % 5 == 0 { log("[\(clockText)] Mac audio: level \(String(format: "%.3f", secSys)), buffers \(sysTrack.count)  |  Mic: level \(String(format: "%.3f", secMic)), buffers \(micTrack.count)") }
         secSys = 0; secMic = 0
     }
 
-    var line = "Aufnahme \(clockText)  Mac-Ton \(bar(showSys))  Mikro \(bar(showMic))  Datei \(writtenText) / \(mbText) MB"
-    if pausedNow { line += "  PAUSIERT, Neustart ..." }
-    else if tick >= 25 && !micTrack.received { line += "  (kein Mikrofon-Ton!)" }
+    var line = "REC \(clockText)  Mac \(bar(showSys))  Mic \(bar(showMic))  File \(writtenText) / \(mbText) MB"
+    if pausedNow { line += "  PAUSED, restarting ..." }
+    else if tick >= 25 && !micTrack.received { line += "  (no microphone audio!)" }
     var ws = winsize(); _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)
     if ws.ws_col > 10 && line.count > Int(ws.ws_col) - 1 { line = String(line.prefix(Int(ws.ws_col) - 1)) }   // nie länger als das Fenster
     print("\r\u{1B}[K" + line, terminator: "")
@@ -800,23 +800,23 @@ SWIFT
 
 # 1) Programm bereitstellen (wird nur kompiliert, wenn es fehlt oder sich geändert hat)
 if ! command -v swiftc >/dev/null 2>&1; then
-  fail "Der Swift-Compiler fehlt. Installieren mit: xcode-select --install  (danach diese Datei noch einmal starten)"
+  fail "The Swift compiler is missing. Install it with: xcode-select --install  (then start this file again)"
 fi
 HASH="$(printf '%s' "$SWIFT_SRC" | shasum | cut -c1-12)"
 BIN="$CACHE/aufnehmen-$HASH"
 if [[ ! -x "$BIN" ]]; then
   clear
-  echo "Einmalige Einrichtung: Aufnahme-Programm wird erstellt ... (ca. eine halbe Minute)"
+  echo "One-time setup: building the recorder ... (about half a minute)"
   mkdir -p "$CACHE"
   rm -f "$CACHE"/aufnehmen-*
   printf '%s\n' "$SWIFT_SRC" > "$CACHE/aufnehmen.swift"
   if ! swiftc -swift-version 5 -O -suppress-warnings "$CACHE/aufnehmen.swift" -o "$BIN"; then
     rm -f "$BIN"
-    fail "Das Aufnahme-Programm konnte nicht erstellt werden. Siehe Fehlermeldung oben."
+    fail "The recorder could not be built. See the error message above."
   fi
 fi
 
-mkdir -p "$OUT_DIR" || fail "Ordner $OUT_DIR konnte nicht angelegt werden."
+mkdir -p "$OUT_DIR" || fail "Could not create the folder $OUT_DIR."
 STAMP="$(date +%Y-%m-%d_%H-%M)"
 OUT="$OUT_DIR/Meeting_$STAMP.m4a"
 # Gibt es den Namen schon, hängen wir eine Nummer an
@@ -824,16 +824,16 @@ N=2; while [[ -e "$OUT" ]]; do OUT="$OUT_DIR/Meeting_${STAMP}_$N.m4a"; N=$((N + 
 
 # Rohdaten (zwei Spuren + Protokoll) liegen in einem eigenen Ordner neben den Aufnahmen.
 # Er wird NUR gelöscht, wenn alles geklappt hat - bei Fehlern oder Absturz bleibt er erhalten.
-WORK="$(mktemp -d "$OUT_DIR/Rohdaten_${STAMP}_XXXX")" || fail "In $OUT_DIR kann nicht geschrieben werden."
-LOG="$WORK/aufnahme.log"
-LOG_KEEP="$CACHE/letzte-aufnahme.log"   # Kopie zur Fehlersuche, auch nach Fehlern
+WORK="$(mktemp -d "$OUT_DIR/Raw_data_${STAMP}_XXXX")" || fail "Cannot write to $OUT_DIR."
+LOG="$WORK/recording.log"
+LOG_KEEP="$CACHE/last-recording.log"   # Kopie zur Fehlersuche, auch nach Fehlern
 trap 'cp "$LOG" "$LOG_KEEP" 2>/dev/null' EXIT
 
 # Fehler nach dem Start: sagen, wo die Rohdaten liegen
 fail_keep() {
   if [[ -n "$(find "$WORK" -type f \( -name '*.aac' -o -name '*.m4a' \) -size +0 2>/dev/null)" ]]; then
-    echo "${RED}Die Rohdaten wurden NICHT gelöscht: $WORK${RESET}"
-    fail "$1 Die Rohdaten liegen in: $WORK"
+    echo "${RED}The raw files were NOT deleted: $WORK${RESET}"
+    fail "$1 The raw files are in: $WORK"
   fi
   cp "$LOG" "$LOG_KEEP" 2>/dev/null; rm -rf "$WORK"
   fail "$1"
@@ -841,15 +841,15 @@ fail_keep() {
 
 # 3) Aufnahme starten (läuft im Hintergrund, zeigt Zeit und Pegel in diesem Fenster)
 clear
-echo "${BOLD}Aufnahme läuft${RESET}"
-echo "Aufgenommen werden dein Mikrofon und der Ton deines Macs."
-echo "${RED}Sag den anderen Teilnehmenden, dass du aufnimmst.${RESET}"
-echo "Beenden: oben in der Menüleiste auf ${RED}● REC${RESET} klicken -> \"Aufnahme beenden\" (oder Strg+C)."
-echo "Dieses Fenster kannst du minimieren."
-echo "Datei: $OUT"
+echo "${BOLD}Recording${RESET}"
+echo "Your microphone and the sound of your Mac are being recorded."
+echo "${RED}Tell the other participants that you are recording.${RESET}"
+echo "To stop: click ${RED}● REC${RESET} in the menu bar -> \"Stop recording\" (or press Ctrl+C)."
+echo "You can minimize this window."
+echo "File: $OUT"
 echo
 START_TS="$(date +%s)"
-"$BIN" "$WORK/mac.aac" "$WORK/mikro.aac" 2>"$LOG" &
+"$BIN" "$WORK/mac.aac" "$WORK/mic.aac" 2>"$LOG" &
 REC_PID=$!
 
 sleep 2
@@ -857,7 +857,7 @@ if ! kill -0 "$REC_PID" 2>/dev/null; then
   wait "$REC_PID"
   echo
   cat "$LOG" >&2
-  fail_keep "Die Aufnahme konnte nicht starten. Wahrscheinlich fehlt eine Berechtigung (siehe oben)."
+  fail_keep "The recording could not start. A permission is probably missing (see above)."
 fi
 
 # 4) Warten, bis die Aufnahme beendet wird: Menüleiste "Aufnahme beenden" oder Strg+C
@@ -869,12 +869,12 @@ done
 trap - INT
 echo
 echo
-echo "Speichere die Aufnahme ..."
+echo "Saving the recording ..."
 
 # 5) Beide Spuren zu einer Datei mischen
 HAVE_MAC=0; HAVE_MIC=0; WARN=""; CRASHED=0
 # Ohne diese Zeile im Protokoll wurde das Aufnahme-Programm nicht normal beendet
-grep -q "Aufnahme sauber beendet" "$LOG" || CRASHED=1
+grep -q "Recording finished cleanly" "$LOG" || CRASHED=1
 # Spurdatei suchen (.aac, beim Ersatzweg .m4a); nur lesbare Dateien zählen
 track_file() {
   local f
@@ -884,57 +884,57 @@ track_file() {
     fi
   done
 }
-MAC_FILE="$(track_file mac)"; MIC_FILE="$(track_file mikro)"
+MAC_FILE="$(track_file mac)"; MIC_FILE="$(track_file mic)"
 [[ -n "$MAC_FILE" ]] && HAVE_MAC=1
 [[ -n "$MIC_FILE" ]] && HAVE_MIC=1
 
 # Ist eine Spur komplett stumm? (z. B. fehlende Berechtigung für die Systemaudio-Aufnahme)
 max_volume() { ffmpeg -hide_banner -i "$1" -af volumedetect -f null - 2>&1 | sed -n 's/.*max_volume: \(-*[0-9.]*\) dB.*/\1/p' | head -1; }
 SILENT=""
-for T in mac mikro; do
-  F="$MAC_FILE"; [[ "$T" == mikro ]] && F="$MIC_FILE"
+for T in mac mic; do
+  F="$MAC_FILE"; [[ "$T" == mic ]] && F="$MIC_FILE"
   [[ -n "$F" ]] || continue
   MV="$(max_volume "$F")"
   if [[ -n "$MV" ]] && awk -v v="$MV" 'BEGIN{exit !(v <= -80)}'; then
-    [[ "$T" == mac ]] && SILENT="${SILENT}Der Mac-Ton war komplett stumm (lief nichts, oder fehlt die Berechtigung \"Systemaudio-Aufnahme\" für das Terminal?). " || SILENT="${SILENT}Das Mikrofon war komplett stumm. "
+    [[ "$T" == mac ]] && SILENT="${SILENT}The Mac audio was completely silent (nothing was playing, or Terminal lacks the \"System Audio Recording\" permission?). " || SILENT="${SILENT}The microphone was completely silent. "
   fi
 done
 
 if [[ $HAVE_MAC -eq 1 && $HAVE_MIC -eq 1 ]]; then
   ffmpeg -y -loglevel error -i "$MAC_FILE" -i "$MIC_FILE" \
     -filter_complex "[0:a]aformat=channel_layouts=mono[a0];[1:a]aformat=channel_layouts=mono[a1];[a0][a1]amix=inputs=2:duration=longest:normalize=0[a]" \
-    -map "[a]" -c:a aac -b:a 96k "$OUT" || fail_keep "Die Spuren konnten nicht gemischt werden."
+    -map "[a]" -c:a aac -b:a 96k "$OUT" || fail_keep "The tracks could not be mixed."
 elif [[ $HAVE_MAC -eq 1 || $HAVE_MIC -eq 1 ]]; then
   ONE="$MAC_FILE"; [[ $HAVE_MAC -eq 0 ]] && ONE="$MIC_FILE"
-  WARN="ACHTUNG: Nur eine Quelle hat Ton geliefert ("$( [[ $HAVE_MAC -eq 1 ]] && echo "Mac-Ton, kein Mikrofon" || echo "Mikrofon, kein Mac-Ton" )"). Details stehen im Terminal-Fenster."
-  echo "${RED}Achtung: Nur eine Quelle hat Ton geliefert ($( [[ $HAVE_MAC -eq 1 ]] && echo "Mac-Ton, kein Mikrofon" || echo "Mikrofon, kein Mac-Ton" )).${RESET}"
-  echo "${RED}Protokoll der Aufnahme:${RESET}"
-  grep -E "Berechtigung|Mikrofon:|Standard-Mikrofon|gestoppt" "$LOG" | head -5
-  ffmpeg -y -loglevel error -i "$ONE" -ac 1 -c:a aac -b:a 96k "$OUT" || fail_keep "Die Aufnahme konnte nicht gespeichert werden."
+  WARN="WARNING: Only one source delivered audio ("$( [[ $HAVE_MAC -eq 1 ]] && echo "Mac audio, no microphone" || echo "microphone, no Mac audio" )"). Details are in the Terminal window."
+  echo "${RED}Warning: only one source delivered audio ($( [[ $HAVE_MAC -eq 1 ]] && echo "Mac audio, no microphone" || echo "microphone, no Mac audio" )).${RESET}"
+  echo "${RED}Recording log:${RESET}"
+  grep -E "permission|Microphone:|Default microphone|stopped" "$LOG" | head -5
+  ffmpeg -y -loglevel error -i "$ONE" -ac 1 -c:a aac -b:a 96k "$OUT" || fail_keep "The recording could not be saved."
 else
-  fail_keep "Es wurde kein Ton aufgenommen. Prüfe die Berechtigungen für das Terminal (Bildschirm- und Systemaudioaufnahme, Mikrofon)."
+  fail_keep "No sound was recorded. Check the permissions for Terminal (Screen & System Audio Recording, Microphone)."
 fi
 
 # Kontrolle: Wie lang ist die Datei wirklich, verglichen mit der Dauer der Aufnahme?
-fmt_dauer() { local s="$1"; if (( s >= 3600 )); then printf '%d Std %02d Min' $((s / 3600)) $((s % 3600 / 60)); elif (( s >= 60 )); then printf '%d Min %02d s' $((s / 60)) $((s % 60)); else printf '%d s' "$s"; fi; }
+fmt_duration() { local s="$1"; if (( s >= 3600 )); then printf '%d h %02d min' $((s / 3600)) $((s % 3600 / 60)); elif (( s >= 60 )); then printf '%d min %02d s' $((s / 60)) $((s % 60)); else printf '%d s' "$s"; fi; }
 ELAPSED=$(( $(date +%s) - START_TS ))
 FILE_SECS="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT" 2>/dev/null | cut -d. -f1)"
 FILE_SECS="${FILE_SECS:-0}"
-LENGTH_INFO="Länge der Datei: $(fmt_dauer "$FILE_SECS")  (Aufnahme lief $(fmt_dauer "$ELAPSED"))"
+LENGTH_INFO="Length of the file: $(fmt_duration "$FILE_SECS")  (recording ran $(fmt_duration "$ELAPSED"))"
 echo "$LENGTH_INFO"
 MISSING=$(( ELAPSED - FILE_SECS ))
 if (( MISSING > 30 && MISSING * 20 > ELAPSED )); then
-  LOSS="ACHTUNG: In der Datei fehlen ca. $(fmt_dauer "$MISSING") (z. B. weil der Mac geschlafen hat oder die Aufnahme ausgefallen ist)."
+  LOSS="WARNING: About $(fmt_duration "$MISSING") are missing in the file (for example because the Mac slept or the capture failed)."
   echo "${RED}$LOSS${RESET}"
   WARN="${WARN:+$WARN }$LOSS"
 fi
 if [[ -n "$SILENT" ]]; then
-  echo "${RED}ACHTUNG: $SILENT${RESET}"
-  WARN="${WARN:+$WARN }ACHTUNG: $SILENT"
+  echo "${RED}WARNING: $SILENT${RESET}"
+  WARN="${WARN:+$WARN }WARNING: $SILENT"
 fi
-echo "${GREEN}Gespeichert: $OUT${RESET}"
+echo "${GREEN}Saved: $OUT${RESET}"
 if (( CRASHED )); then
-  CRASH="ACHTUNG: Das Aufnahme-Programm ist abgestürzt. Die Datei enthält nur den Ton bis zum Absturz. Rohdaten: $WORK"
+  CRASH="WARNING: The recorder crashed. The file only contains the audio up to the crash. Raw files: $WORK"
   echo "${RED}$CRASH${RESET}"
   WARN="${WARN:+$WARN }$CRASH"
 else
@@ -947,20 +947,20 @@ fi
 # oder im Pfad dürfen das Skript nicht zerlegen. "activate" holt den Dialog nach vorne.
 read -r -d '' DONE_DIALOG <<'APPLESCRIPT'
 on run argv
-  set msg to "Aufnahme gespeichert:" & return & return & item 1 of argv & return & item 2 of argv & return & return & item 3 of argv
-  set btns to {"Löschen", "Behalten"}
-  set defaultBtn to "Behalten"
+  set msg to "Recording saved:" & return & return & item 1 of argv & return & item 2 of argv & return & return & item 3 of argv
+  set btns to {"Delete", "Keep"}
+  set defaultBtn to "Keep"
   if item 4 of argv is "1" then
-    set btns to {"Löschen", "Behalten", "Transkribieren"}
-    set defaultBtn to "Transkribieren"
+    set btns to {"Delete", "Keep", "Transcribe"}
+    set defaultBtn to "Transcribe"
   end if
   activate
-  display dialog msg buttons btns default button defaultBtn with title "Aufnehmen"
+  display dialog msg buttons btns default button defaultBtn with title "Record"
 end run
 APPLESCRIPT
 CAN_TRANSCRIBE=0; [[ -x "$HERE/__Transkribieren.command" ]] && CAN_TRANSCRIBE=1
-ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}Der Fertig-Dialog konnte nicht angezeigt werden. Die Aufnahme ist gespeichert.${RESET}"
-if [[ "$ANSWER" == *"Löschen"* ]]; then
+ANSWER="$(osascript -e "$DONE_DIALOG" "$(basename "$OUT")" "$LENGTH_INFO" "$WARN" "$CAN_TRANSCRIBE")" || echo "${RED}The final dialog could not be shown. The recording is saved.${RESET}"
+if [[ "$ANSWER" == *"Delete"* ]]; then
   # In den Papierkorb statt endgültig löschen, falls man sich verklickt hat
   to_trash() {
     /usr/bin/trash "$1" 2>/dev/null || mv -n "$1" "$HOME/.Trash/" 2>/dev/null
@@ -970,14 +970,14 @@ if [[ "$ANSWER" == *"Löschen"* ]]; then
   to_trash "$OUT" || FAILED=1
   if [[ -d "$WORK" ]]; then to_trash "$WORK" || FAILED=1; fi   # Rohdaten (nur nach einem Absturz noch da)
   if (( FAILED )); then
-    echo "${RED}Die Aufnahme konnte nicht in den Papierkorb gelegt werden: $OUT${RESET}"
+    echo "${RED}The recording could not be moved to the Trash: $OUT${RESET}"
     exit 1
   fi
-  echo "Die Aufnahme liegt jetzt im Papierkorb."
+  echo "The recording is now in the Trash."
   close_window
   exit 0
 fi
-if [[ "$ANSWER" == *"Transkribieren"* ]]; then
+if [[ "$ANSWER" == *"Transcribe"* ]]; then
   "$HERE/__Transkribieren.command" "$OUT"
   exit $?
 fi

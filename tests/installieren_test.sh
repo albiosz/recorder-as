@@ -16,20 +16,20 @@ run_app() { local rc; /bin/bash "$APP/__Installieren.command" > "$SANDBOX/out" 2
 test_installs_tools_and_warns_that_model_is_missing() {
   prepare; make_brew; run_app
   assert_eq "$(cat "$CALLS/brew")" "install ffmpeg whisper-cpp"
-  assert_contains "$OUT" "Das Modell fehlt noch"
+  assert_contains "$OUT" "The model is still missing"
   assert_contains "$OUT" "$HOME/whisper/ggml-large-v3.bin"
   assert_no_file "$CALLS/curl"   # das Modell wird bewusst nicht geladen
 }
 test_reports_when_model_is_present() {
   prepare; make_brew; mkdir -p "$HOME/whisper"; : > "$HOME/whisper/ggml-large-v3.bin"; run_app
-  assert_contains "$OUT" "Modell gefunden"; assert_not_contains "$OUT" "Das Modell fehlt noch"
+  assert_contains "$OUT" "Model found"; assert_not_contains "$OUT" "The model is still missing"
 }
 test_missing_homebrew_is_explained_not_installed() {
   prepare; run_app && fail "sollte fehlschlagen"
-  assert_contains "$(cat "$SANDBOX/out")" "Homebrew ist nicht installiert"
+  assert_contains "$(cat "$SANDBOX/out")" "Homebrew is not installed"
   assert_no_file "$CALLS/curl"
 }
 test_failed_installation_is_reported() {
   prepare; make_brew; export STUB_BREW_RC=1; run_app && fail "sollte fehlschlagen"
-  assert_contains "$(cat "$SANDBOX/out")" "fehlgeschlagen"
+  assert_contains "$(cat "$SANDBOX/out")" "failed"
 }

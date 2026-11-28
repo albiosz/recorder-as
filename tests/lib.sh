@@ -54,12 +54,12 @@ case "$script" in
     printf '%s\n' "${args[@]}" > "$CALLS/settings_args"
     printf '%b\n' "$STUB_SETTINGS" ;;
   *"choose from list"*) echo "${STUB_PICK:-false}" ;;
-  *"Aufnahme gespeichert"*)
+  *"Recording saved"*)
     printf '%s\n' "${args[@]}" > "$CALLS/done_args"
-    echo "button returned:${STUB_DONE:-Behalten}" ;;
-  *"herunterladen?"*) echo "button returned:${STUB_DOWNLOAD:-Herunterladen}" ;;
-  *"als Standard"*) echo "button returned:${STUB_DEFAULT:-Als Standard setzen}" ;;
-  *"nicht geklappt"*) touch "$CALLS/error_dialog" ;;
+    echo "button returned:${STUB_DONE:-Keep}" ;;
+  *'"Download '*) echo "button returned:${STUB_DOWNLOAD:-Download}" ;;
+  *"as the default"*) echo "button returned:${STUB_DEFAULT:-Set as default}" ;;
+  *"did not work"*|*"failed"*) touch "$CALLS/error_dialog" ;;
   *) printf '%s\n' "${args[@]}" > "$CALLS/info_args"; echo "button returned:OK" ;;
 esac
 exit 0

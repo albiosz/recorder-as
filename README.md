@@ -15,7 +15,8 @@ see when something was said:
 [00:00:23] Next section ...
 ```
 
-> The dialogs and messages of the scripts are in German.
+> All dialogs and messages are in English. Recordings can be transcribed in English,
+> German or Polish; by default the language is detected automatically.
 
 ## Requirements
 
@@ -94,8 +95,8 @@ in the right place and reports it in red if not.
 
 1. Double-click **`__Transkribieren.command`**
 2. Choose a recording (the file dialog opens in `~/Aufnahmen`, or in the script's folder if that does not exist)
-3. In **one settings window**, choose the language (German is preselected; English or automatic detection) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Starten**
-4. Watch the progress in the Terminal window: a progress bar with percentage, elapsed time and an estimate of the remaining time. Wait until "Fertig!" ("Done!") appears. The Terminal window closes itself afterwards.
+3. In **one settings window**, choose the language (**Automatic** is preselected; or English, German, Polish) and the model (the default is preselected, and every model in `~/whisper` is available). Timestamps are on by default; untick the box for plain text. Then click **Start**
+4. Watch the progress in the Terminal window: a progress bar with percentage, elapsed time and an estimate of the remaining time. Wait until "Done!" appears. The Terminal window closes itself afterwards.
 
 If something goes wrong, the Terminal window stays open and shows the error.
 
@@ -106,12 +107,12 @@ location, as long as the tools and the model are installed.
 
 Double-click **`__Aufnehmen.command`** (or start it from Spotlight, see below). The
 recording **starts immediately**, there is no start dialog. Hold your meeting, then
-click the red **● REC** item in the menu bar and choose **Aufnahme beenden**
+click the red **● REC** item in the menu bar and choose **Stop recording**
 (or press Ctrl+C in the Terminal). No window stays on your screen while you
 record, and you can minimize the Terminal window. Your microphone **and** the sound of your Mac are recorded into one
 file, `~/Aufnahmen/Meeting_<date>_<time>.m4a`. Afterwards a dialog lets you
-transcribe it right away (**Transkribieren**), just keep it (**Behalten**) or move
-it to the Trash (**Löschen**).
+transcribe it right away (**Transcribe**), just keep it (**Keep**) or move
+it to the Trash (**Delete**).
 
 - No extra audio driver (BlackHole, Loopback) is needed. The Mac's audio is
   and the microphone are captured directly with Core Audio.
@@ -133,12 +134,12 @@ it to the Trash (**Löschen**).
   second and are scaled like your ear (logarithmic), so even quiet speech is visible.
 - **You can see that it really records:** the Terminal line and the menu bar menu
   show how much audio is already written to the file and its size, and the menu bar shows
-  "(pausiert)" if recording stops. There is deliberately no sound or notification. When you finish, the dialog shows
+  "(paused)" if recording stops. There is deliberately no sound or notification. When you finish, the dialog shows
   the length of the file next to how long the recording ran, and warns if minutes
   are missing.
 - **Closing the lid / sleep:** while the Mac sleeps nothing is recorded. When it wakes
   up, the recording resumes automatically in the same file (the stream is
-  restarted within a few seconds). During the gap the menu bar shows "(pausiert)".
+  restarted within a few seconds). During the gap the menu bar shows "(paused)".
   The Mac is kept from going to sleep by itself while recording; closing the lid
   still puts it to sleep.
 - The **built-in microphone of the Mac is always used**, not a connected Bluetooth
@@ -147,7 +148,7 @@ it to the Trash (**Löschen**).
 - **Always tell the other participants that you are recording.** Recording a
   conversation without consent is not allowed in many countries.
 - **Nothing is thrown away on errors.** While recording, the raw tracks are kept in a
-  `Rohdaten_<date>_<time>_...` folder next to the recordings. It disappears once the
+  `Raw_data_<date>_<time>_...` folder next to the recordings. It disappears once the
   final file is saved. If something fails or the recorder crashes, the folder stays
   and the message tells you where it is.
 - Use `AUFNAHMEN_ORDNER` to save somewhere other than `~/Aufnahmen`.
@@ -214,7 +215,7 @@ microphone). Rules for new features and fixes are in `AGENTS.md`.
 
 The automated tests cannot click, listen, lock the screen or plug in headphones.
 Go through this list to check that everything still works, at least the part you
-changed. The dialogs are in German.
+changed.
 
 **What the automated tests already cover** (no need to check by hand): the logic of
 all scripts with simulated dialogs, tools and downloads (mixing, warnings, raw files
@@ -229,15 +230,15 @@ fallback capture method.
    → Exactly **one** Terminal window; recording starts at once; the red reminder to
    tell participants is shown.
 2. Look at the menu bar and the Terminal line.
-   → **● REC** with a running time; both level bars (Mac-Ton, Mikro) move when a
-   video plays and when you speak; "Datei" time and size grow.
-3. Minimize the Terminal. Play a video, speak, then choose **Aufnahme beenden** in
+   → **● REC** with a running time; both level bars (Mac, Mic) move when a
+   video plays and when you speak; "File" time and size grow.
+3. Minimize the Terminal. Play a video, speak, then choose **Stop recording** in
    the menu bar.
-   → A dialog appears in front with **Löschen / Behalten / Transkribieren** and the
+   → A dialog appears in front with **Delete / Keep / Transcribe** and the
    length of the file. No warning.
 4. Listen to the file in `~/Aufnahmen`.
    → Your voice and the video are both there, at normal pitch, without gaps. No
-   `Rohdaten_...` folder is left.
+   `Raw_data_...` folder is left.
 5. At no point did the Mac make a sound or show a notification of its own.
 
 ### With Bluetooth headphones (past bugs only showed here)
@@ -264,9 +265,9 @@ fallback capture method.
 
 ### Buttons and warnings
 
-12. After a recording click **Behalten** → file stays, Terminal window closes.
-13. After another one click **Löschen** → the file is in the Trash.
-14. After another one click **Transkribieren** → the settings window opens for
+12. After a recording click **Keep** → file stays, Terminal window closes.
+13. After another one click **Delete** → the file is in the Trash.
+14. After another one click **Transcribe** → the settings window opens for
     that file.
 15. Record without playing anything on the Mac → the dialog still appears and warns
     that the Mac sound was silent; the Terminal window stays open.
@@ -275,13 +276,16 @@ fallback capture method.
 ### Transcription
 
 17. Double-click `__Transkribieren.command`.
-    → The file dialog opens in `~/Aufnahmen`. One settings window: German
+    → The file dialog opens in `~/Aufnahmen`. One settings window: **Automatic**
     preselected, default model preselected, all downloaded models listed,
     timestamps ticked.
 18. Transcribe a short real recording, with a narrow Terminal window.
     → One progress line that updates in place, with percentage and remaining time;
-    the text is correct and has timestamps; "Fertig!" appears, **Im Finder zeigen**
+    the text is correct and has timestamps; "Done!" appears, **Show in Finder**
     works, the window closes.
+    Also transcribe one **Polish** recording with **Automatic**, and a mixed-language
+    one if you have it → the Polish text is correct. (Automatic detection decides
+    from the beginning of the recording; for mixed meetings choose the main language.)
 
 ### Models, installation and starter apps
 

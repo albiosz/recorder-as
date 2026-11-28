@@ -17,15 +17,15 @@ snippets for the GUI.
 
 - Repo: `git@github.com:albiosz/transkribieren.git` (private), branch `main`
 - Working copy: `~/Code/transkribieren`
-- Language: user-facing UI strings and script comments are **German**; `README.md`
-  and this file are **English** (so the GitHub page is usable for everyone).
-  Commit messages so far are German.
+- Language: user-facing UI strings are **English**; script comments are German;
+  `README.md` and this file are English.
+- Commit messages so far are German.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Fertig" dialog → closes its Terminal window. |
+| `__Transkribieren.command` | The main app. Self-contained: file picker → settings window → transcription with progress bar → "Done!" dialog → closes its Terminal window. |
 | `__Installieren.command` | One-time setup on a new Mac: `brew install ffmpeg whisper-cpp`, creates `~/whisper`, checks for the model and prints a **red warning box** if it is missing. |
 | `__Modelle.command` | Lists all whisper.cpp models from Hugging Face (newest first, with size, short description, "installiert"/"STANDARD" markers), downloads the chosen one into `~/whisper`, optionally sets it as default. |
 | `__Aufnehmen.command` | Records a meeting (microphone + the Mac's system audio, e.g. Zoom/Teams/Slack) into one `.m4a` in `~/Aufnahmen`. Recording starts immediately (no start dialog; the Terminal shows a consent reminder) → menu bar item to stop → mix → offers to transcribe. Embeds a Swift program (see below). |
@@ -70,7 +70,7 @@ Flow, top to bottom:
    combine several controls, which is why JXA is used.
 5. `transkribiere "$FILE" "$LANG_CODE" "$TIMES"` runs ffmpeg (to 16 kHz mono WAV)
    and whisper, shows progress, writes `<recording>.txt`.
-6. Success: `display dialog "Fertig!"` (with "Im Finder zeigen"), then the Terminal
+6. Success: `display dialog "Done!"` (with "Show in Finder"), then the Terminal
    window is closed. Failure: error dialog, **window stays open** so the user can
    read the message.
 
@@ -108,7 +108,7 @@ Flow, top to bottom:
   (JSON with `path`, real `size`, `lastCommit.date`), parsed with JXA, filtered to
   `ggml-*.bin`, sorted newest first. Download URL:
   `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/<name>`.
-- `describe()` derives a short German speed-vs-accuracy description **from the file
+- `describe()` derives a short English speed-vs-accuracy description **from the file
   name** (tiny/base/small/medium/large-v1/v2/v3/v3-turbo, plus suffixes `.en`,
   `-q5_*`, `-q8_0`). Unknown names get "neues Modell (keine Beschreibung
   hinterlegt)". When a new model family appears, add a `case` branch there.
@@ -157,7 +157,7 @@ and keep recording when the screen turns off or the Mac is locked.
      silence when a track was down, so the two tracks stay in sync after a partial
      restart. Tolerance 0.3 s.
 2. **ScreenCaptureKit (`Recorder`, fallback).** Used only if the Core Audio engine
-   cannot start (the log says "Aufnahme-Weg: ScreenCaptureKit (Achtung: stoppt, wenn
+   cannot start (the log says "Capture method: ScreenCaptureKit (warning: stops when
    der Bildschirm ausgeht)"), or forced with `AUFNEHMEN_ENGINE=sck`. `SCStream` with
    `capturesAudio` + `captureMicrophone` (needs macOS 15+), tracks via `AVAssetWriter`
    (`Track`, fragmented `.m4a`, because `AVAssetWriter` refuses the `.aac` extension). Needs "Screen & System Audio Recording" permission. Known weakness: see above.
@@ -172,16 +172,16 @@ and keep recording when the screen turns off or the Mac is locked.
   Command Line Tools (always present when Homebrew is). This keeps the app a
   single, shareable file and avoids shipping an unsigned binary (Gatekeeper).
 - **Never delete a recording on failure.** Raw tracks and log live in
-  `<output folder>/Rohdaten_<date>_<time>_XXXX/`. The folder is removed only after a
-  successful mix **and** a clean exit of the recorder (it logs "Aufnahme sauber
+  `<output folder>/Raw_data_<date>_<time>_XXXX/`. The folder is removed only after a
+  successful mix **and** a clean exit of the recorder (it logs "Recording finished
   beendet"; without that line bash reports a crash and keeps the folder). All errors
   after the start go through `fail_keep`, which names the folder. Do not move raw
   data back to a temp directory: an earlier version deleted it in an `EXIT` trap.
-- Two separate files (`mac.aac`, `mikro.aac`) are mixed afterwards by bash with
+- Two separate files (`mac.aac`, `mic.aac`) are mixed afterwards by bash with
   `ffmpeg` (`amix`, mono, AAC) into `~/Aufnahmen/Meeting_<date>_<time>.m4a`
   (or `$AUFNAHMEN_ORDNER`). If only one source delivered audio it saves that one
   and warns in red. Stopping happens via a **menu bar item** (`NSStatusItem`, red
-  "● REC hh:mm:ss", menu entry "Aufnahme beenden") created by the Swift program
+  "● REC hh:mm:ss", menu entry "Stop recording") created by the Swift program
   itself (accessory activation policy, no Dock icon, no window), so no dialog
   stays on screen and the Terminal window can be minimized. Ctrl+C also works: the
   bash script traps INT, waits in a loop until the recorder has exited, then mixes.
@@ -189,20 +189,20 @@ and keep recording when the screen turns off or the Mac is locked.
   (`on run argv`). The silent-Mac warning contains double quotes, which broke the
   finished dialog: it silently never appeared. The dialogs call `activate` so they
   come to the front even if the Terminal is minimized.
-- The finished-dialog has **Löschen**, **Behalten** and **Transkribieren**
-  (`display dialog` allows at most three buttons). Löschen moves the recording (and
+- The finished-dialog has **Delete**, **Keep** and **Transcribe**
+  (`display dialog` allows at most three buttons). Delete moves the recording (and
   a kept raw folder) to the **Trash** with `/usr/bin/trash`, never `rm`.
-- The finished-dialog offers **Transkribieren**, which calls
+- The finished-dialog offers **Transcribe**, which calls
   `__Transkribieren.command "<file>"` (it accepts the file as `$1`, skipping the
   file picker; otherwise its picker starts in `$AUFNAHMEN_ORDNER` → `~/Aufnahmen`
   → the script's folder).
 - **Proof that it records:** status line, menu item and final check show what is
   really written, not the clock. `PCMTrack.writtenSeconds` counts the seconds
   written to the file; the file size is read from disk. Terminal line:
-  `Datei hh:mm:ss / x.x MB`; menu bar menu: "In Datei geschrieben". There is
+  `File hh:mm:ss / x.x MB`; menu bar menu: "Written to file". There is
   deliberately **no sound and no notification** (the user does not want to be
   disturbed in meetings; an alarm was built and removed on request). A stall is
-  only shown visually: "PAUSIERT" in the Terminal line and "(pausiert)" in the menu
+  only shown visually: "PAUSED" in the Terminal line and "(paused)" in the menu
   bar. After mixing, bash compares the length of the final file (`ffprobe`) with
   the elapsed wall-clock time and shows the length in the done dialog; if more than
   30 s and 5 % are missing it warns in red and keeps the window open. It also runs
@@ -237,7 +237,7 @@ and keep recording when the screen turns off or the Mac is locked.
   `.builtInMicrophone` alone: a Bluetooth headset (Sony WF-1000XM5) showed up under
   that type too, and its microphone delivered only silence. If no built-in mic
   exists (Mac mini), it falls back to the default input. A diagnostic log is written
-  to `~/Library/Caches/transkribieren/letzte-aufnahme.log` (also after failures), and the script keeps its
+  to `~/Library/Caches/transkribieren/last-recording.log` (also after failures), and the script keeps its
   Terminal window open with a warning if only one source delivered audio or a track
   was silent.
 - **Permissions (TCC):** the permission belongs to the app that launched the
@@ -289,7 +289,12 @@ optional Silero VAD file.
 - After every change: `tests/run.sh` (see below), keep `README.md` in sync
   (English), commit, push. Commit messages end with the attribution line the
   harness asks for.
-- Keep new user-visible strings German, comments German, docs English.
+- Everything the user sees is **English** (a test checks this); code comments are
+  German, docs English. File names (`__Aufnehmen.command` etc.), the app
+  `Aufnehmen.app`, the folder `~/Aufnahmen` and `AUFNAHMEN_ORDNER` keep their names
+  so existing installations do not break.
+- Transcription languages: Automatic (preselected, first entry of `langs`), English,
+  German, Polish. Adding one = entry in `langs` + a `case` branch.
 - Do not add dependencies beyond `ffmpeg` and `whisper-cpp` (both via Homebrew).
 - Never commit `*.bin`, recordings or transcripts.
 
@@ -347,7 +352,7 @@ and **never overwrite the user's `.txt` transcripts**.
   clip cut with `ffmpeg -ss <start> -t <seconds>` in a scratch directory.
 - **Settings window without clicking:** a copy of the JXA code with
   `alert.buttons.objectAtIndex(0).performSelectorWithObjectAfterDelayInModes("performClick:", null, 1.0, $.NSArray.arrayWithObject($.NSRunLoopCommonModes))`
-  inserted before `runModal` presses "Starten" after one second.
+  inserted before `runModal` presses "Start" after one second.
 - **Narrow Terminal / progress line:** run through a pty with a fixed width, e.g.
   `script -q /dev/null /bin/bash -c "stty cols 50; ..."`, then split the output on
   `\r` and check line lengths.
@@ -361,7 +366,7 @@ Done and verified in pieces (scripts were tested part by part, not always as a
 full double-click run on a clean machine):
 
 - Single-file transcription app, file dialog starting in ~/Aufnahmen (or $AUFNAHMEN_ORDNER)
-- Single settings window: language (German default), model, timestamps
+- Single settings window: language (Automatic default; English, German, Polish), model, timestamps
 - `__Installieren.command` with a prominent red model warning
 - `__Modelle.command` with live list, descriptions, download and default handling
 - Optional Silero VAD, used automatically when present
@@ -376,7 +381,6 @@ Not verified end to end:
 ## Ideas that came up but are not built
 
 - Timestamps per minute instead of per whisper segment
-- English UI or a language switch for the dialogs
 - Speaker separation (diarization): discussed, user decided it is not needed; whisper.cpp only offers stereo `--diarize` and English-only `-tdrz`, real diarization would need pyannote or similar
 - SRT/VTT export as an option
 - Letting `__Installieren.command` also offer the Silero VAD download

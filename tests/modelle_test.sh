@@ -29,7 +29,7 @@ test_download_can_be_set_as_default() {
   assert_no_file "$HOME/whisper/ggml-small.bin.part"
 }
 test_default_stays_when_declined() {
-  prepare; mkdir -p "$HOME/whisper"; export STUB_DEFAULT=Nein; run_app || fail "$(cat "$SANDBOX/out")"
+  prepare; mkdir -p "$HOME/whisper"; export STUB_DEFAULT=No; run_app || fail "$(cat "$SANDBOX/out")"
   assert_file "$HOME/whisper/ggml-small.bin"; assert_no_file "$HOME/whisper/default-model"
 }
 test_wrong_size_is_not_installed() {
@@ -43,8 +43,8 @@ test_installed_model_is_not_downloaded_again() {
 }
 test_model_descriptions() {
   load_function __Modelle.command describe
-  assert_contains "$(describe ggml-large-v3-turbo.bin)" "beste Balance"
-  assert_contains "$(describe ggml-small.en-q5_1.bin)" "nur Englisch"
-  assert_contains "$(describe ggml-small.en-q5_1.bin)" "komprimiert"
-  assert_contains "$(describe ggml-brandneu.bin)" "neues Modell"
+  assert_contains "$(describe ggml-large-v3-turbo.bin)" "best balance"
+  assert_contains "$(describe ggml-small.en-q5_1.bin)" "English only"
+  assert_contains "$(describe ggml-small.en-q5_1.bin)" "compressed"
+  assert_contains "$(describe ggml-brandneu.bin)" "new model"
 }

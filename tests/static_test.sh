@@ -29,12 +29,25 @@ test_recorder_picks_builtin_microphone_by_transport_type() {   # Headset liefert
 }
 test_recorder_prevents_idle_sleep_and_keeps_consent_reminder() {
   assert_contains "$(code_of __Aufnehmen.command)" "kIOPMAssertionTypePreventUserIdleSystemSleep"
-  assert_contains "$(code_of __Aufnehmen.command)" "Sag den anderen Teilnehmenden, dass du aufnimmst."
+  assert_contains "$(code_of __Aufnehmen.command)" "Tell the other participants that you are recording."
 }
 test_no_applescript_with_spliced_dialog_text() {   # Anführungszeichen zerlegten den Dialog
   local line
-  line="$(grep -nE 'display dialog \\"(Aufnahme|Fertig!.*basename)' "$REPO/__Aufnehmen.command" "$REPO/__Transkribieren.command")"
-  assert_eq "$line" "" "Variabler Text in AppleScript eingesetzt (stattdessen on run argv)"
+  line="$(grep -nE 'display dialog \\"(Recording saved|Done!.*basename)' "$REPO/__Aufnehmen.command" "$REPO/__Transkribieren.command")"
+  assert_eq "$line" "" "variable text spliced into AppleScript (use on run argv)"
+}
+test_everything_the_user_sees_is_english() {
+  # Kommentare dürfen deutsch bleiben; Datei-/Ordnernamen und Bezeichner sind ausgenommen
+  local f found=""
+  for f in "$REPO"/__*.command; do
+    found="$found$(grep -vE '^[[:space:]]*(#|//)' "$f" \
+      | sed -E -e 's@[[:space:]]+(#|//)[[:space:]].*$@@' -e 's/__[A-Za-z-]+\.command//g' \
+          -e 's/AUF[A-Z]+_[A-Z_]+//g; s/Aufnahmen//g; s/Aufnehmen//g; s/aufnehmen[-.A-Za-z$]*//g' \
+          -e 's@Library/Caches/transkribieren@@g; s/transkribiere\(\)//g; s/if transkribiere "/if "/' \
+      | LC_ALL=en_US.UTF-8 grep -E '[äöüÄÖÜß]|(^|[^A-Za-z_])(nicht|und|oder|der|die|das|ist|kein|keine|mit|ein|eine|Fehler|Datei|Aufnahme|Mikrofon|mikro|Modell|Ton|Fertig|Abbrechen|Starten|Sprache|Deutsch|Englisch|Automatisch|Zeitmarken|Behalten|Transkribieren|Neustart|Puffer|Pegel|wird|Std)([^A-Za-z_]|$)' \
+      | sed "s|^|${f##*/}: |")"
+  done
+  assert_eq "$found" "" "German text left in the scripts"
 }
 test_recordings_transcripts_and_models_are_ignored_by_git() {
   local f; for f in a.m4a a.aac a.mp3 a.wav a.mp4 a.mov a.txt ggml-x.bin; do

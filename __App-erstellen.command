@@ -14,8 +14,8 @@ TARGET="$HERE/__Aufnehmen.command"
 APP_DIR="${APP_ORDNER:-$HOME/Applications}"
 
 if [[ ! -f "$TARGET" ]]; then
-  echo "__Aufnehmen.command nicht gefunden in $HERE" >&2
-  read -r -p "Enter drücken zum Beenden ..."
+  echo "__Aufnehmen.command not found in $HERE" >&2
+  read -r -p "Press Enter to quit ..."
   exit 1
 fi
 
@@ -50,14 +50,14 @@ for NAME in Aufnehmen Record; do
     -e 'end if' \
     -e 'activate' \
     -e 'end tell' \
-    -e 'end run' || { echo "App $NAME konnte nicht erstellt werden." >&2; exit 1; }
+    -e 'end run' || { echo "Could not create the app $NAME." >&2; exit 1; }
   mdimport "$APP" 2>/dev/null
-  echo "Erstellt: $APP"
+  echo "Created: $APP"
 done
 
 echo
-echo "Fertig. Cmd+Leertaste, dann \"Aufnehmen\" oder \"Record\" tippen, Enter."
-echo "Beim ersten Start fragt macOS, ob die App das Terminal steuern darf: Erlauben."
+echo "Done. Press Cmd+Space, type \"Record\" or \"Aufnehmen\", press Enter."
+echo "On first start macOS asks whether the app may control Terminal: allow it."
 echo
-echo "Tastenkürzel: Kurzbefehle-App > neuer Kurzbefehl > Aktion \"App öffnen\" > Aufnehmen,"
-echo "dann in den Details ein Tastenkürzel vergeben."
+echo "Keyboard shortcut: Shortcuts app > new shortcut > action \"Open App\" > Record,"
+echo "then assign a keyboard shortcut in its details."

@@ -6,7 +6,7 @@ prepare() {
   : > "$HOME/whisper/ggml-large-v3-turbo.bin"
   INPUT="$HOME/Aufnahmen/Besprechung mit \"Zitat\" 1.wav"
   make_tone "$INPUT" 1
-  export STUB_SETTINGS='Deutsch\tggml-large-v3.bin\t1'
+  export STUB_SETTINGS='Automatic\tggml-large-v3.bin\t1'
   stub whisper-cli <<'STUB'
 #!/bin/bash
 printf '%s\n' "$@" > "$CALLS/whisper_args"
@@ -30,18 +30,18 @@ test_transcript_with_timestamps_next_to_recording() {
   wait_for_file "$CALLS/window_closed" || fail "Terminal-Fenster wird nicht geschlossen"
 }
 test_transcript_without_timestamps() {
-  prepare; export STUB_SETTINGS='Deutsch\tggml-large-v3.bin\t0'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
+  prepare; export STUB_SETTINGS='Automatic\tggml-large-v3.bin\t0'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
   assert_eq "$(transcript)" " Hallo Welt."
 }
 test_language_choice_is_passed_to_whisper() {
   prepare
-  local pair; for pair in Deutsch:de Englisch:en Automatisch:auto; do
+  local pair; for pair in Automatic:auto English:en German:de Polish:pl; do
     export STUB_SETTINGS="${pair%:*}"'\tggml-large-v3.bin\t1'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
-    assert_eq "$(arg_after -l)" "${pair#*:}" "Sprache ${pair%:*}"
+    assert_eq "$(arg_after -l)" "${pair#*:}" "language ${pair%:*}"
   done
 }
 test_chosen_model_is_used() {
-  prepare; export STUB_SETTINGS='Deutsch\tggml-large-v3-turbo.bin\t1'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
+  prepare; export STUB_SETTINGS='Automatic\tggml-large-v3-turbo.bin\t1'; run_app "$INPUT" || fail "$(cat "$SANDBOX/out")"
   assert_eq "$(arg_after -m)" "$HOME/whisper/ggml-large-v3-turbo.bin"
 }
 test_default_model_file_is_preselected() {
@@ -62,7 +62,7 @@ test_vad_is_used_only_when_installed() {
 test_missing_model_shows_error_and_keeps_window_open() {
   prepare; rm "$HOME/whisper/ggml-large-v3.bin"
   run_app "$INPUT" && fail "sollte fehlschlagen"
-  assert_contains "$(cat "$SANDBOX/out")" "Modell nicht gefunden"
+  assert_contains "$(cat "$SANDBOX/out")" "Model not found"
   assert_file "$CALLS/error_dialog"; sleep 0.3; assert_no_file "$CALLS/window_closed"
 }
 test_whisper_failure_shows_its_message_and_writes_no_transcript() {
@@ -91,7 +91,13 @@ test_progress_bar_is_ascii_and_capped() {
   load_function __Transkribieren.command progress_bar
   assert_eq "$(progress_bar 0)" "[....................]"
 }
+test_automatic_is_preselected_and_polish_is_offered() {
+  # Der erste Eintrag der Liste ist vorausgewählt (es gibt keine andere Vorauswahl)
+  local src; src="$(cat "$REPO/__Transkribieren.command")"
+  assert_contains "$src" 'var langs = ["Automatic", "English", "German", "Polish"];'
+  assert_not_contains "$src" "langPop.selectItem"
+}
 test_time_format() {
   load_function __Transkribieren.command fmt_time
-  assert_eq "$(fmt_time 35)" "35 s"; assert_eq "$(fmt_time 252)" "4 Min 12 s"; assert_eq "$(fmt_time 3900)" "1 Std 05 Min"
+  assert_eq "$(fmt_time 35)" "35 s"; assert_eq "$(fmt_time 252)" "4 min 12 s"; assert_eq "$(fmt_time 3900)" "1 h 05 min"
 }

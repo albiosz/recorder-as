@@ -33,7 +33,7 @@ test_call_mode_sample_rate_16k_works() {
 test_interrupted_track_is_padded_with_silence() {
   build_harness; "$SANDBOX/harness" gap "$SANDBOX/a.aac" 48000 1 planar > "$SANDBOX/log" 2>&1 || fail "Harness"
   between "$(audio_seconds "$SANDBOX/a.aac")" 3.7 4.4 "Länge inklusive Pause"
-  assert_contains "$(cat "$SANDBOX/log")" "Lücke mit Stille gefüllt"
+  assert_contains "$(cat "$SANDBOX/log")" "gap filled with silence"
 }
 test_file_stays_readable_after_a_crash() {
   build_harness; "$SANDBOX/harness" crash "$SANDBOX/a.aac" 48000 1 planar >/dev/null 2>&1 && fail "Harness sollte abstürzen"

@@ -26,8 +26,8 @@ VAD_MODEL="${WHISPER_VAD_MODEL:-$HOME/whisper/ggml-silero-v5.1.2.bin}"
 # Hilfsfunktionen für die Fortschrittsanzeige
 fmt_time() {   # Sekunden -> "1 Std 05 Min" / "4 Min 12 s" / "35 s"
   local s="$1"
-  if (( s >= 3600 )); then printf '%d Std %02d Min' $((s / 3600)) $((s % 3600 / 60))
-  elif (( s >= 60 )); then printf '%d Min %02d s' $((s / 60)) $((s % 60))
+  if (( s >= 3600 )); then printf '%d h %02d min' $((s / 3600)) $((s % 3600 / 60))
+  elif (( s >= 60 )); then printf '%d min %02d s' $((s / 60)) $((s % 60))
   else printf '%d s' "$s"; fi
 }
 progress_bar() {   # Prozent -> [######....]
@@ -46,12 +46,12 @@ transkribiere() {
   local INPUT="$1" LANG_CODE="${2:-auto}" TIMES="${3:-1}"
 
   if [[ ! -f "$INPUT" ]]; then
-    echo "Datei nicht gefunden: $INPUT" >&2
+    echo "File not found: $INPUT" >&2
     return 1
   fi
 
   if ! command -v ffmpeg >/dev/null 2>&1; then
-    echo "ffmpeg fehlt. Installieren mit: brew install ffmpeg" >&2
+    echo "ffmpeg is missing. Install it with: brew install ffmpeg" >&2
     return 1
   fi
 
@@ -62,13 +62,13 @@ transkribiere() {
   elif command -v whisper-cpp >/dev/null 2>&1; then
     WHISPER=whisper-cpp
   else
-    echo "whisper.cpp fehlt. Installieren mit: brew install whisper-cpp" >&2
+    echo "whisper.cpp is missing. Install it with: brew install whisper-cpp" >&2
     return 1
   fi
 
   if [[ ! -f "$MODEL" ]]; then
-    echo "Modell nicht gefunden: $MODEL" >&2
-    echo "Herunterladen mit:" >&2
+    echo "Model not found: $MODEL" >&2
+    echo "Download it with:" >&2
     echo "  mkdir -p ~/whisper && curl -L -o ~/whisper/ggml-large-v3.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin" >&2
     return 1
   fi
@@ -82,7 +82,7 @@ transkribiere() {
 
   TMP_WAV="$(mktemp -t transkript).wav"
 
-  echo "1/2 Wandle Audio um ..."
+  echo "1/2 Converting audio ..."
   if ! ffmpeg -y -loglevel error -i "$INPUT" -ar 16000 -ac 1 -c:a pcm_s16le "$TMP_WAV"; then
     rm -f "$TMP_WAV"
     return 1
@@ -96,10 +96,10 @@ transkribiere() {
   # Optional: Sprach-Erkennung (VAD) überspringt Stille und Rauschen.
   if [[ -f "$VAD_MODEL" ]]; then
     EXTRA_ARGS+=(--vad --vad-model "$VAD_MODEL")
-    echo "(VAD ist aktiv)"
+    echo "(VAD is active)"
   fi
 
-  echo "2/2 Transkribiere (Sprache: $LANG_CODE) ... das kann etwas dauern."
+  echo "2/2 Transcribing (language: $LANG_CODE) ... this can take a while."
   # Die .txt-Datei von Whisper hat nie Zeitmarken. Mit Zeitmarken schreiben wir
   # deshalb WebVTT und machen daraus selbst die Textdatei.
   local FORMAT_ARGS=(-otxt)
@@ -110,7 +110,7 @@ transkribiere() {
   local LOG RC START="" FIRST_P=0 DUR=""
   LOG="$(mktemp -t transkript-log)"
   DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP_WAV" 2>/dev/null | cut -d. -f1)"
-  [[ -n "$DUR" ]] && echo "Länge der Aufnahme: $(fmt_time "$DUR")"
+  [[ -n "$DUR" ]] && echo "Length of the recording: $(fmt_time "$DUR")"
   "$WHISPER" -m "$MODEL" -l "$LANG_CODE" -f "$TMP_WAV" "${FORMAT_ARGS[@]}" -of "$OUT_PREFIX" -nt -pp "${EXTRA_ARGS[@]}" 2>&1 >/dev/null \
     | tee "$LOG" \
     | while IFS= read -r line; do
@@ -123,11 +123,11 @@ transkribiere() {
           msg="$(progress_bar "$p") $p%"
           if (( p > FIRST_P && el > 0 )); then
             eta=$(( el * (100 - p) / (p - FIRST_P) ))
-            msg="$msg  Rest ca. $(fmt_time "$eta")"
+            msg="$msg  left: about $(fmt_time "$eta")"
           else
-            msg="$msg  Rest: schaetze ..."
+            msg="$msg  left: estimating ..."
           fi
-          msg="$msg  (vergangen $(fmt_time "$el"))"
+          msg="$msg  (elapsed $(fmt_time "$el"))"
           # Zeile nie länger als das Fenster, sonst bricht sie um und \r überschreibt sie nicht mehr
           cols="$(stty size </dev/tty 2>/dev/null | cut -d" " -f2)"; [[ "$cols" -gt 10 ]] 2>/dev/null || cols=80
           printf "\r\033[K%s" "${msg:0:$((cols - 1))}"
@@ -136,7 +136,7 @@ transkribiere() {
   RC=${PIPESTATUS[0]}
   echo
   if [[ $RC -ne 0 ]]; then
-    echo "Whisper-Fehlermeldung (letzte Zeilen):" >&2
+    echo "Whisper error message (last lines):" >&2
     tail -n 15 "$LOG" >&2
   fi
   rm -f "$LOG"
@@ -165,7 +165,7 @@ FILE="${1:-}"
 if [[ -z "$FILE" ]]; then
   FILE="$(osascript - "$START_DIR" <<'EOF' 2>/dev/null
 on run argv
-  POSIX path of (choose file with prompt "Audio- oder Videodatei auswählen" default location (POSIX file (item 1 of argv) as alias))
+  POSIX path of (choose file with prompt "Choose an audio or video file" default location (POSIX file (item 1 of argv) as alias))
 end run
 EOF
 )" || exit 0
@@ -176,7 +176,7 @@ fi
 DEFAULT_NAME="$(basename "$MODEL")"
 ARGS=("$DEFAULT_NAME")
 if [[ -n "${WHISPER_MODEL:-}" ]]; then
-  ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (per WHISPER_MODEL festgelegt)")
+  ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (set by WHISPER_MODEL)")
 else
   for f in "$HOME/whisper"/ggml-*.bin; do
     [[ -f "$f" ]] || continue
@@ -184,11 +184,11 @@ else
     [[ "$n" == ggml-silero-* ]] && continue    # VAD-Modell, kein Sprachmodell
     size="$(awk -v b="$(stat -f%z "$f")" 'BEGIN{ if (b>=1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }')"
     label="$n  ·  $size"
-    [[ "$n" == "$DEFAULT_NAME" ]] && label="$label  ·  Standard"
+    [[ "$n" == "$DEFAULT_NAME" ]] && label="$label  ·  default"
     ARGS+=("$n|$label")
   done
   # Kein Modell installiert: Eintrag trotzdem zeigen, die Fehlermeldung kommt beim Start
-  (( ${#ARGS[@]} < 2 )) && ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (nicht installiert)")
+  (( ${#ARGS[@]} < 2 )) && ARGS+=("$DEFAULT_NAME|$DEFAULT_NAME  ·  (not installed)")
 fi
 
 RESULT="$(osascript -l JavaScript - "${ARGS[@]}" <<'EOF' 2>/dev/null
@@ -201,10 +201,10 @@ function run(argv) {
   app.activateIgnoringOtherApps(true);
 
   var alert = $.NSAlert.alloc.init;
-  alert.messageText = "Transkribieren";
-  alert.informativeText = "Einstellungen für diese Aufnahme:";
-  alert.addButtonWithTitle("Starten");
-  alert.addButtonWithTitle("Abbrechen");
+  alert.messageText = "Transcribe";
+  alert.informativeText = "Settings for this recording:";
+  alert.addButtonWithTitle("Start");
+  alert.addButtonWithTitle("Cancel");
 
   var W = 380, H = 96;
   var view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, W, H));
@@ -219,15 +219,15 @@ function run(argv) {
     view.addSubview(p);
     return p;
   }
-  label("Sprache:", 68);
-  var langs = ["Deutsch", "Englisch", "Automatisch"];
+  label("Language:", 68);
+  var langs = ["Automatic", "English", "German", "Polish"];
   var langPop = popup(langs, 66);
-  label("Modell:", 36);
+  label("Model:", 36);
   var modelPop = popup(entries.map(function (e) { return e.label; }), 34);
   var idx = entries.map(function (e) { return e.name; }).indexOf(defName);
   if (idx >= 0) modelPop.selectItemAtIndex(idx);
   if (entries.length < 2) modelPop.enabled = false;
-  var cb = $.NSButton.checkboxWithTitleTargetAction("Zeitmarken im Text (z. B. [00:12:34])", null, null);
+  var cb = $.NSButton.checkboxWithTitleTargetAction("Timestamps in the text (e.g. [00:12:34])", null, null);
   cb.frame = $.NSMakeRect(75, 4, W - 75, 22);
   cb.state = 1;
   view.addSubview(cb);
@@ -245,25 +245,26 @@ REST="${RESULT#*$'\t'}"
 MODEL_NAME="${REST%%$'\t'*}"
 TIMES="${REST#*$'\t'}"
 case "$CHOICE" in
-  Deutsch)     LANG_CODE=de ;;
-  Englisch)    LANG_CODE=en ;;
-  Automatisch) LANG_CODE=auto ;;
+  Automatic) LANG_CODE=auto ;;
+  English)   LANG_CODE=en ;;
+  German)    LANG_CODE=de ;;
+  Polish)    LANG_CODE=pl ;;
   *) exit 0 ;;
 esac
 [[ -z "${WHISPER_MODEL:-}" ]] && MODEL="$HOME/whisper/$MODEL_NAME"
 
 # 3) Transkribieren (Fortschritt siehst du in diesem Fenster)
 clear
-echo "Datei:   $FILE"
-echo "Sprache: $CHOICE"
-echo "Modell:  $(basename "$MODEL")"
-[[ "$TIMES" == 1 ]] && echo "Zeitmarken: ja" || echo "Zeitmarken: nein"
+echo "File:     $FILE"
+echo "Language: $CHOICE"
+echo "Model:    $(basename "$MODEL")"
+[[ "$TIMES" == 1 ]] && echo "Timestamps: yes" || echo "Timestamps: no"
 echo
 
 if transkribiere "$FILE" "$LANG_CODE" "$TIMES"; then
   OUT="${FILE%.*}.txt"
-  ANSWER="$(osascript -e 'on run argv' -e 'activate' -e 'display dialog "Fertig!" & return & return & item 1 of argv buttons {"OK", "Im Finder zeigen"} default button "OK"' -e 'end run' "$(basename "$OUT")" 2>/dev/null)"
-  if [[ "$ANSWER" == *"Im Finder zeigen"* ]]; then
+  ANSWER="$(osascript -e 'on run argv' -e 'activate' -e 'display dialog "Done!" & return & return & item 1 of argv buttons {"OK", "Show in Finder"} default button "OK"' -e 'end run' "$(basename "$OUT")" 2>/dev/null)"
+  if [[ "$ANSWER" == *"Show in Finder"* ]]; then
     open -R "$OUT"
   fi
   # Terminal-Fenster schließen (nur dieses eine, erkannt am tty)
@@ -271,6 +272,6 @@ if transkribiere "$FILE" "$LANG_CODE" "$TIMES"; then
   disown
   exit 0
 else
-  osascript -e 'display dialog "Das Transkribieren hat nicht geklappt. Die Fehlermeldung steht im Terminal-Fenster." buttons {"OK"} default button "OK" with icon stop' >/dev/null
+  osascript -e 'display dialog "The transcription failed. The error message is in the Terminal window." buttons {"OK"} default button "OK" with icon stop' >/dev/null
   exit 1
 fi

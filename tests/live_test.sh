@@ -9,9 +9,9 @@ build_recorder() {
   swiftc -swift-version 5 -O -suppress-warnings "$SANDBOX/full.swift" -o "$SANDBOX/aufnehmen-livetest" || fail "kompiliert nicht"
   make_tone "$SANDBOX/tone.wav" 6 1000
 }
-record() {   # record signal [Umgebung...]  -> $SANDBOX/mac.aac|m4a, mikro.aac|m4a, log
+record() {   # record signal [Umgebung...]  -> $SANDBOX/mac.aac|m4a, mic.aac|m4a, log
   local sig="$1"; shift
-  env "$@" "$SANDBOX/aufnehmen-livetest" "$SANDBOX/mac.aac" "$SANDBOX/mikro.aac" >"$SANDBOX/status" 2>"$SANDBOX/log" & local pid=$!
+  env "$@" "$SANDBOX/aufnehmen-livetest" "$SANDBOX/mac.aac" "$SANDBOX/mic.aac" >"$SANDBOX/status" 2>"$SANDBOX/log" & local pid=$!
   sleep 2; afplay -v 0.1 "$SANDBOX/tone.wav"; sleep 1
   kill -0 $pid 2>/dev/null || fail "Programm ist abgestürzt: $(tail -n 5 "$SANDBOX/log")"
   kill -$sig $pid; wait $pid
@@ -20,25 +20,25 @@ check_tone() { between "$(tone_frequency "$1" 3.5 3)" 990 1010 "Tonhöhe (Hz)"; 
 
 test_live_records_mac_sound_and_microphone() {
   build_recorder; record INT || fail "$(cat "$SANDBOX/log")"
-  assert_contains "$(cat "$SANDBOX/log")" "Aufnahme-Weg: Core Audio"
-  assert_contains "$(cat "$SANDBOX/log")" "Aufnahme sauber beendet"
+  assert_contains "$(cat "$SANDBOX/log")" "Capture method: Core Audio"
+  assert_contains "$(cat "$SANDBOX/log")" "Recording finished cleanly"
   check_tone "$SANDBOX/mac.aac"
-  between "$(audio_seconds "$SANDBOX/mikro.aac")" 7 11 "Länge Mikrofon"
-  grep -E "Format|Mikrofon" "$SANDBOX/log"
+  between "$(audio_seconds "$SANDBOX/mic.aac")" 7 11 "microphone length"
+  grep -E "format|Microphone" "$SANDBOX/log"
 }
 test_live_files_survive_kill_9() {
   build_recorder; record KILL
-  check_tone "$SANDBOX/mac.aac"; between "$(audio_seconds "$SANDBOX/mikro.aac")" 6 11 "Länge Mikrofon"
+  check_tone "$SANDBOX/mac.aac"; between "$(audio_seconds "$SANDBOX/mic.aac")" 6 11 "microphone length"
 }
 test_live_stalled_capture_is_restarted() {
   build_recorder
-  env AUFNEHMEN_TEST_RESTART=1 "$SANDBOX/aufnehmen-livetest" "$SANDBOX/mac.aac" "$SANDBOX/mikro.aac" >/dev/null 2>"$SANDBOX/log" & local pid=$!
+  env AUFNEHMEN_TEST_RESTART=1 "$SANDBOX/aufnehmen-livetest" "$SANDBOX/mac.aac" "$SANDBOX/mic.aac" >/dev/null 2>"$SANDBOX/log" & local pid=$!
   sleep 18; kill -INT $pid; wait $pid
-  assert_contains "$(cat "$SANDBOX/log")" "Mac-Ton läuft wieder"
+  assert_contains "$(cat "$SANDBOX/log")" "Mac audio is running again"
   between "$(audio_seconds "$SANDBOX/mac.aac")" 16 20 "Länge nach Neustart"
 }
 test_live_screencapturekit_fallback() {
   build_recorder; record INT AUFNEHMEN_ENGINE=sck || fail "$(cat "$SANDBOX/log")"
-  assert_contains "$(cat "$SANDBOX/log")" "Aufnahme-Weg: ScreenCaptureKit"
+  assert_contains "$(cat "$SANDBOX/log")" "Capture method: ScreenCaptureKit"
   between "$(audio_seconds "$SANDBOX/mac.m4a")" 5 11 "Länge"
 }
