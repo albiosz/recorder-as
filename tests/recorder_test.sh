@@ -8,7 +8,7 @@ build_harness() {
   need_swift
   extract_swift "$SANDBOX/full.swift"
   { echo "import Foundation"; echo "import AVFoundation"
-    local d; for d in "protocol TrackLike" "func log" "final class PCMTrack" "func copyBuffer" "func bar"; do
+    local d; for d in "protocol TrackLike" "func log" "final class PCMTrack" "func copyBuffer" "func monoBuffer" "func bar"; do
       [[ -n "$(declaration "$SANDBOX/full.swift" "$d")" ]] || fail "'$d' not found"
       declaration "$SANDBOX/full.swift" "$d"
     done
@@ -29,6 +29,14 @@ test_headset_sample_rate_is_converted_correctly() {   # 44.1 kHz stereo -> 48 kH
 test_call_mode_sample_rate_16k_works() {
   build_harness; "$SANDBOX/harness" tone "$SANDBOX/a.aac" 16000 1 planar 2>&1 || fail "Harness"
   between "$(tone_frequency "$SANDBOX/a.aac" 0.5 2)" 990 1010 "pitch (Hz)"
+}
+test_microphone_with_three_channels_is_recorded() {   # the built-in MacBook microphone has 3 channels
+  build_harness
+  "$SANDBOX/harness" raw "$SANDBOX/a.aac" 48000 3 interleaved 2>&1 || fail "Harness (interleaved)"
+  between "$(audio_seconds "$SANDBOX/a.aac")" 2.8 3.3 "length"
+  between "$(tone_frequency "$SANDBOX/a.aac" 0.5 2)" 990 1010 "pitch (Hz)"
+  "$SANDBOX/harness" raw "$SANDBOX/b.aac" 48000 3 planar 2>&1 || fail "Harness (planar)"
+  between "$(tone_frequency "$SANDBOX/b.aac" 0.5 2)" 990 1010 "pitch (Hz), planar"
 }
 test_interrupted_track_is_padded_with_silence() {
   build_harness; "$SANDBOX/harness" gap "$SANDBOX/a.aac" 48000 1 planar > "$SANDBOX/log" 2>&1 || fail "Harness"

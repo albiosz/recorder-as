@@ -377,6 +377,22 @@ func copyBuffer(_ src: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
     return dst
 }
 
+// The microphone is recorded as MONO: first channel only. The built-in MacBook microphone
+// delivers 3 channels, and AVAudioFormat / AAC files cannot describe that without a
+// channel layout (crash: "Missing required key AVChannelLayoutKey"). Float32 only.
+func monoBuffer(_ abl: UnsafePointer<AudioBufferList>, _ asbd: AudioStreamBasicDescription, _ format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: abl))
+    guard let first = list.first, let src = first.mData?.assumingMemoryBound(to: Float.self),
+          asbd.mBytesPerFrame > 0, asbd.mChannelsPerFrame > 0 else { return nil }
+    let frames = Int(first.mDataByteSize / asbd.mBytesPerFrame)
+    let step = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0 ? 1 : Int(asbd.mChannelsPerFrame)
+    guard frames > 0, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+          let dst = out.floatChannelData?[0] else { return nil }
+    out.frameLength = AVAudioFrameCount(frames)
+    for f in 0..<frames { dst[f] = src[f * step] }
+    return out
+}
+
 func audioProp<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ value: inout T, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> OSStatus {
     var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     var size = UInt32(MemoryLayout<T>.size)
@@ -545,13 +561,17 @@ final class HALEngine: Engine {
         guard dev != kAudioObjectUnknown else { throw fail("No microphone available") }
         var asbd = AudioStreamBasicDescription()
         var err = audioProp(dev, kAudioDevicePropertyStreamFormat, &asbd, scope: kAudioObjectPropertyScopeInput)
-        guard err == noErr, let fmt = AVAudioFormat(streamDescription: &asbd) else { throw fail("Unknown microphone format (error \(err))") }
-        log("Microphone format: \(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) channel(s)")
+        guard err == noErr, asbd.mFormatID == kAudioFormatLinearPCM, asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+              asbd.mBitsPerChannel == 32, asbd.mChannelsPerFrame > 0, asbd.mSampleRate > 0,
+              let fmt = AVAudioFormat(standardFormatWithSampleRate: asbd.mSampleRate, channels: 1) else {
+            throw fail("Unknown microphone format (error \(err), \(asbd.mChannelsPerFrame) channels, \(asbd.mBitsPerChannel) bit)")
+        }
+        let micFormat = asbd
+        log("Microphone format: \(Int(asbd.mSampleRate)) Hz, \(asbd.mChannelsPerFrame) channel(s), recorded as mono")
         var proc: AudioDeviceIOProcID?
         err = AudioDeviceCreateIOProcIDWithBlock(&proc, dev, micQueue) { [weak self] _, inData, _, _, _ in
-            guard let view = AVAudioPCMBuffer(pcmFormat: fmt, bufferListNoCopy: inData, deallocator: nil),
-                  let copy = copyBuffer(view) else { return }
-            self?.mic.append(copy)
+            guard let mono = monoBuffer(inData, micFormat, fmt) else { return }
+            self?.mic.append(mono)
         }
         guard err == noErr, let p = proc else { throw fail("Cannot use the microphone (error \(err))") }
         err = AudioDeviceStart(dev, p)

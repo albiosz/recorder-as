@@ -231,6 +231,12 @@ and keep recording when the screen turns off or the Mac is locked.
   its frequency, and `kill -9` the recorder to see that the files stay usable. For an
   end-to-end run without dialogs, put a fake `osascript` first in `PATH` (after
   Homebrew) and set `RECORDINGS_DIR` to a scratch folder.
+- **Microphone is recorded as mono (first channel):** the built-in MacBook microphone
+  has **3 channels** (48 kHz, float32). `AVAudioFormat(streamDescription:)` returns `nil`
+  for it (more than two channels need a layout), which made the Core Audio engine fail
+  ("Unknown microphone format (error 0)") and the ScreenCaptureKit fallback crash with
+  "Missing required key AVChannelLayoutKey". `monoBuffer()` copies channel 0. The
+  fallback `Track` still has no layout for more than two channels (untested).
 - **Microphone choice:** always the built-in microphone, found via
   `AVCaptureDevice.DiscoverySession` and filtered by transport type `bltn`
   (0x626C746E), then translated to an `AudioDeviceID`. Do not rely on

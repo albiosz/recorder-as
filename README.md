@@ -306,6 +306,14 @@ fallback capture method.
    `Raw_data_...` folder is left.
 5. At no point did the Mac make a sound or show a notification of its own.
 
+### With Teams (or another call) open in the browser
+
+1. Join a Microsoft Teams call in the browser (or just open a meeting and talk to
+   yourself), then start **ASRecorder**.
+   → Recording starts; no "Abort trap" and no "Core Audio capture not possible". The
+   log (`~/Library/Caches/recorder-as/last-recording.log`) says "Microphone format: ...
+   3 channel(s), recorded as mono" and the Mic bar moves when you speak.
+
 ### With Bluetooth headphones (past bugs only showed here)
 
 6. Connect the headphones **before** starting and repeat steps 1–4.
